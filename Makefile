@@ -2,6 +2,7 @@
 CLUSTER   ?= f1-telemetry
 NAMESPACE ?= telemetry
 SESSION   ?= 2024:Monza:R
+STRIMZI_VERSION ?= 1.4.0
 IMAGE     ?= f1-telemetry:dev
 VENV      ?= .venv
 PY        := $(VENV)/bin/python
@@ -31,7 +32,7 @@ up: image
 	kind get clusters | grep -qx $(CLUSTER) || \
 	  sed "s|__DATA_DIR__|$(CURDIR)/data|" kind-config.yaml | kind create cluster --config -
 	kind load docker-image $(IMAGE) --name $(CLUSTER)
-	helm upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator \
+	helm upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version $(STRIMZI_VERSION) \
 	  --namespace strimzi --create-namespace --set watchAnyNamespace=true --wait
 	helm upgrade --install f1-telemetry helm/f1-telemetry \
 	  --namespace $(NAMESPACE) --create-namespace \
