@@ -1,0 +1,235 @@
+"""Download whole seasons with FastF1 into the raw zone of the data lake.
+
+Needs the "source" extra and an F1 TV sign-in for F1's timing service:
+    python -m fastf1 auth f1tv --authenticate
+
+Each session is written as one Parquet file per feed, exactly as FastF1 returns it:
+    <root>/season=2018/event=australian-grand-prix/session=R/laps.parquet
+plus a _session.json describing it. A session with _session.json is complete and is
+skipped on the next run, so an interrupted backfill resumes where it stopped.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("f1t.backfill")
+
+SESSION_CODES = {
+    "Practice 1": "FP1",
+    "Practice 2": "FP2",
+    "Practice 3": "FP3",
+    "Qualifying": "Q",
+    "Sprint Qualifying": "SQ",
+    "Sprint Shootout": "SQ",
+    "Sprint": "S",
+    "Race": "R",
+}
+FEEDS = ("laps", "car_data", "position", "weather", "race_control", "results")
+MARKER = "_session.json"
+
+
+@dataclass(frozen=True, slots=True)
+class SessionPlan:
+    season: int
+    round: int
+    event: str
+    location: str
+    country: str
+    session: str  # FastF1's session name, e.g. "Practice 1"
+    code: str  # short code, e.g. "FP1"
+    start_utc: str  # ISO 8601, or "" when the schedule has none
+
+    @property
+    def event_slug(self) -> str:
+        return slug(self.event)
+
+    def directory(self, root: str | Path) -> Path:
+        return (
+            Path(root)
+            / f"season={self.season}"
+            / f"event={self.event_slug}"
+            / f"session={self.code}"
+        )
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def plan_season(year: int, schedule: Any = None) -> list[SessionPlan]:
+    """List every session of a season's events, in calendar order. Testing is left out."""
+    if schedule is None:
+        schedule = _fullest_schedule(year)
+    plans = []
+    for _, event in schedule.iterrows():
+        for n in range(1, 6):
+            name = event.get(f"Session{n}")
+            if not isinstance(name, str) or not name or name == "None":
+                continue
+            start = event.get(f"Session{n}DateUtc")
+            plans.append(
+                SessionPlan(
+                    season=year,
+                    round=int(event["RoundNumber"]),
+                    event=str(event["EventName"]),
+                    location=str(event["Location"]),
+                    country=str(event["Country"]),
+                    session=name,
+                    code=SESSION_CODES.get(name, slug(name).upper()),
+                    start_utc=start.isoformat() if hasattr(start, "isoformat") else "",
+                )
+            )
+    return plans
+
+
+def _fullest_schedule(year: int) -> Any:
+    """F1's timing backend sometimes lists only part of a season (2024 starts at round 10),
+    so compare it with the Ergast backend and use whichever lists more events."""
+    import fastf1
+
+    candidates = []
+    for backend in (None, "ergast"):
+        try:
+            kwargs = {"backend": backend} if backend else {}
+            candidates.append(fastf1.get_event_schedule(year, include_testing=False, **kwargs))
+        except Exception as exc:
+            log.warning("%s schedule from %s backend failed: %s", year, backend or "default", exc)
+    if not candidates:
+        raise LookupError(f"no schedule for {year}")
+    best = max(candidates, key=len)
+    if len(best) != len(candidates[0]):
+        log.warning(
+            "%s: default schedule lists %d events, using %d", year, len(candidates[0]), len(best)
+        )
+    return best
+
+
+def session_frames(session: Any) -> dict[str, Any]:
+    """Pull each feed out of a loaded FastF1 session as a plain DataFrame.
+
+    A feed FastF1 could not load is left out rather than failing the whole session.
+    """
+    import pandas as pd
+
+    def per_driver(data: dict) -> Any:
+        parts = [df.assign(DriverNumber=str(num)) for num, df in data.items() if len(df)]
+        return pd.concat(parts, ignore_index=True) if parts else None
+
+    getters: dict[str, Callable[[], Any]] = {
+        "laps": lambda: pd.DataFrame(session.laps),
+        "car_data": lambda: per_driver(session.car_data),
+        "position": lambda: per_driver(session.pos_data),
+        "weather": lambda: pd.DataFrame(session.weather_data),
+        "race_control": lambda: pd.DataFrame(session.race_control_messages),
+        "results": lambda: pd.DataFrame(session.results),
+    }
+    frames = {}
+    for feed, get in getters.items():
+        try:
+            df = get()
+        except Exception as exc:  # FastF1 raises its own errors for feeds it has no data for
+            log.warning("%s: no %s (%s)", getattr(session, "name", "session"), feed, exc)
+            continue
+        if df is not None and len(df):
+            frames[feed] = df
+    return frames
+
+
+RATE_LIMIT_WAIT_S = 300  # FastF1 allows 500 downloads an hour: wait, then try again
+RATE_LIMIT_MAX_WAITS = 18  # gives up after 90 minutes
+
+
+def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.sleep) -> Any:
+    import fastf1
+    from fastf1.exceptions import RateLimitExceededError
+
+    for attempt in range(RATE_LIMIT_MAX_WAITS + 1):
+        try:
+            session = fastf1.get_session(plan.season, plan.round, plan.session)
+            session.load(laps=True, telemetry=True, weather=True, messages=True)
+            return session
+        except RateLimitExceededError:
+            if attempt == RATE_LIMIT_MAX_WAITS:
+                raise
+            log.info("download limit reached; waiting %d s", RATE_LIMIT_WAIT_S)
+            # Downloads already made stay in FastF1's cache, so the retry resumes.
+            sleep(RATE_LIMIT_WAIT_S)
+    raise AssertionError("unreachable")
+
+
+def fetch_session(
+    plan: SessionPlan,
+    root: str | Path,
+    load: Callable[[SessionPlan], Any] = _load_with_fastf1,
+) -> dict:
+    """Fetch one session into the raw zone and return its coverage record."""
+    out = plan.directory(root)
+    record: dict[str, Any] = {**asdict(plan), "path": str(out)}
+    try:
+        frames = session_frames(load(plan))
+    except Exception as exc:
+        log.error("%s %s %s failed: %s", plan.season, plan.event, plan.code, exc)
+        return {**record, "status": "failed", "error": str(exc)}
+    out.mkdir(parents=True, exist_ok=True)
+    rows = {}
+    for feed, df in frames.items():
+        df.to_parquet(out / f"{feed}.parquet", index=False)
+        rows[feed] = len(df)
+    record.update(
+        status="ok" if rows else "empty",
+        rows=rows,
+        missing=[f for f in FEEDS if f not in rows],
+        fetched_at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+    if rows:
+        # Written last: its presence means every feed file above is complete.
+        (out / MARKER).write_text(json.dumps(record, indent=2))
+    return record
+
+
+def backfill_season(
+    year: int,
+    root: str | Path,
+    plans: Iterable[SessionPlan] | None = None,
+    load: Callable[[SessionPlan], Any] = _load_with_fastf1,
+    after_session: Callable[[], None] = lambda: None,
+    pause_s: float = 0.0,
+    retry_incomplete: bool = False,
+) -> list[dict]:
+    """Fetch every session of a season that is not already complete.
+
+    retry_incomplete also re-fetches sessions saved with feeds missing.
+    after_session runs after each saved session (e.g. to clear FastF1's cache), not after
+    a failure, so a later retry can reuse what was already downloaded.
+    Writes <root>/season=YYYY/_coverage.json listing every session's status, rows per
+    feed and missing feeds, and returns the same records.
+    """
+    plans = list(plans) if plans is not None else plan_season(year)
+    records = []
+    for i, plan in enumerate(plans, 1):
+        marker = plan.directory(root) / MARKER
+        if marker.exists():
+            saved = json.loads(marker.read_text())
+            if not (retry_incomplete and saved.get("missing")):
+                records.append({**saved, "skipped": True})
+                continue
+        log.info("[%d/%d] %s %s", i, len(plans), plan.event, plan.session)
+        record = fetch_session(plan, root, load)
+        records.append(record)
+        if record["status"] != "failed":
+            after_session()
+        if pause_s and i < len(plans):
+            time.sleep(pause_s)
+    report = Path(root) / f"season={year}" / "_coverage.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(records, indent=2))
+    return records
