@@ -24,6 +24,7 @@ f1t-replayer = "f1telemetry.apps.replayer:main"
 f1t-consumer = "f1telemetry.apps.consumer:main"
 f1t-fetch = "f1telemetry.apps.fetch:main"
 f1t-backfill = "f1telemetry.apps.backfill:main"
+f1t-curate = "f1telemetry.apps.curate:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/f1telemetry"]
