@@ -14,7 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # Pull sessions with FastF1 and cache them as Parquet.
-source = ["fastf1>=3.6", "pyarrow>=17"]
+source = ["fastf1>=3.6", "pyarrow>=17", "certifi"]
 # Run the replayer and consumer services.
 stream = ["confluent-kafka>=2.6", "psycopg[binary]>=3.2"]
 dev = ["pytest>=8", "ruff>=0.8"]

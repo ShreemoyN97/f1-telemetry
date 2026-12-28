@@ -53,3 +53,13 @@ def test_load_openf1_maps_rows(monkeypatch):
         False,
         8,
     )
+
+
+def test_load_openf1_skips_pre_session_samples(monkeypatch):
+    def get(path, **params):
+        if path == "car_data":
+            return [{"date": "2024-09-01T12:59:00+00:00", "speed": 100}]
+        return fake_get(path, **params)
+
+    monkeypatch.setattr(openf1, "_get", get)
+    assert list(openf1.load_openf1(SessionRef.parse("2024:Monza:R"))) == []

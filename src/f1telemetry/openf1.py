@@ -8,6 +8,7 @@ Uses only the standard library, so it works without any extras.
 from __future__ import annotations
 
 import json
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -34,6 +35,16 @@ SESSION_NAMES = {
 _last_call = 0.0
 
 
+def _ssl_context() -> ssl.SSLContext:
+    # Some Python installs (e.g. python.org builds on macOS) ship without root
+    # certificates; use certifi's bundle when it is installed.
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def _get(path: str, **params: object) -> list[dict]:
     global _last_call
     wait = _last_call + MIN_INTERVAL_S - time.monotonic()
@@ -43,7 +54,7 @@ def _get(path: str, **params: object) -> list[dict]:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with urllib.request.urlopen(request, timeout=60, context=_ssl_context()) as response:
                 _last_call = time.monotonic()
                 return json.load(response)
         except urllib.error.HTTPError as exc:
@@ -80,12 +91,14 @@ def load_openf1(ref: SessionRef) -> Iterator[CarSample]:
     drivers = sorted({d["driver_number"] for d in _get("drivers", session_key=key)})
     for number in drivers:
         for row in _get("car_data", session_key=key, driver_number=number):
-            if row.get("speed") is None:
+            t_ms = _ms_since(start, row["date"])
+            # Skip samples from before the session starts (e.g. laps to the grid).
+            if row.get("speed") is None or t_ms < 0:
                 continue
             yield CarSample(
                 session_key=ref.key,
                 driver=str(number),
-                session_time_ms=_ms_since(start, row["date"]),
+                session_time_ms=t_ms,
                 speed_kph=float(row["speed"]),
                 rpm=int(row.get("rpm") or 0),
                 gear=int(row.get("n_gear") or 0),

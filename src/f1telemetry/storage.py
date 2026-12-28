@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS window_stats (
     brake_pct        real,
     PRIMARY KEY (session_key, driver, window_start_ms)
 );
+-- Wall-clock time the window was written, so Grafana can show a replay as it happens.
+ALTER TABLE window_stats ADD COLUMN IF NOT EXISTS ingested_at timestamptz NOT NULL DEFAULT now();
 """
 
 
@@ -65,8 +67,9 @@ class TimescaleWriter:
             return
         with self.conn.cursor() as cur:
             cur.executemany(
-                "INSERT INTO window_stats VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
-                " ON CONFLICT DO NOTHING",
+                "INSERT INTO window_stats (session_key, driver, window_start_ms, samples,"
+                " avg_speed_kph, max_speed_kph, avg_throttle_pct, brake_pct)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 [astuple(w) for w in windows],
             )
 

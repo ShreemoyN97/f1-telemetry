@@ -25,7 +25,7 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Average speed per 10 s window (km/h)",
+      "title": "Average speed per 10 s window, as replayed (km/h)",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -42,7 +42,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT to_timestamp(window_start_ms / 1000.0) AS time, driver AS metric, avg_speed_kph AS value\nFROM window_stats WHERE session_key = '$session' ORDER BY 1"
+          "rawSql": "SELECT ingested_at AS time, driver AS metric, avg_speed_kph AS value\nFROM window_stats WHERE session_key = '$session' AND $__timeFilter(ingested_at) ORDER BY 1"
         }
       ]
     },
