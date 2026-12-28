@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: consumer
+  labels:
+    {{- include "f1t.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: consumer
+  template:
+    metadata:
+      labels:
+        app: consumer
+    spec:
+      containers:
+        - name: consumer
+          image: {{ include "f1t.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["f1t-consumer"]
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: {{ include "f1t.bootstrap" . }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: timescaledb, key: password}
+            - name: DATABASE_URL
+              value: {{ include "f1t.dsn" . }}
+            - name: WINDOW_MS
+              value: {{ .Values.consumer.windowMs | quote }}

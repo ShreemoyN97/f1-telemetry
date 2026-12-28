@@ -1,0 +1,35 @@
+{{- if .Values.replayer.enabled }}
+# A Job: it replays one session and stops. `make replay` runs it again.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: replayer
+  labels:
+    {{- include "f1t.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: replayer
+          image: {{ include "f1t.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["f1t-replayer"]
+          env:
+            - name: SESSION_FILE
+              value: {{ .Values.replayer.sessionFile }}
+            - name: KAFKA_BOOTSTRAP
+              value: {{ include "f1t.bootstrap" . }}
+            - name: REPLAY_SPEED
+              value: {{ .Values.replayer.speed | quote }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          hostPath:
+            path: /data   # kind node mount of the repo's data/ folder
+            type: Directory
+{{- end }}

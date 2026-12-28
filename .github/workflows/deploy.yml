@@ -1,0 +1,42 @@
+name: deploy
+
+# Applies infra/aws through GitHub OIDC. Runs only when you start it, and the "demo"
+# environment can require your approval before it touches AWS.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan or apply
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write   # lets the job request an OIDC token; grants nothing else
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: demo
+    defaults:
+      run:
+        working-directory: infra/aws
+    env:
+      TF_VAR_github_owner: ${{ github.repository_owner }}
+      TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform plan -out=tfplan
+      - if: ${{ inputs.action == 'apply' }}
+        run: terraform apply tfplan

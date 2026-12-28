@@ -1,0 +1,6 @@
+apiVersion: v2
+name: f1-telemetry
+description: Kafka, TimescaleDB, Grafana and the replay services for f1-telemetry
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

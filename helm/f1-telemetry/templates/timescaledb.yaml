@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: timescaledb
+  labels:
+    {{- include "f1t.labels" . | nindent 4 }}
+stringData:
+  password: {{ .Values.timescaledb.password | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: timescaledb
+  labels:
+    {{- include "f1t.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: timescaledb
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: timescaledb
+  labels:
+    {{- include "f1t.labels" . | nindent 4 }}
+spec:
+  serviceName: timescaledb
+  replicas: 1
+  selector:
+    matchLabels:
+      app: timescaledb
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+    spec:
+      containers:
+        - name: timescaledb
+          image: {{ .Values.timescaledb.image }}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.timescaledb.database }}
+            - name: POSTGRES_USER
+              value: {{ .Values.timescaledb.user }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: timescaledb, key: password}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "{{ .Values.timescaledb.user }}"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.timescaledb.storageSize }}

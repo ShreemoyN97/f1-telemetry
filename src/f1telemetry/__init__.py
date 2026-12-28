@@ -1,0 +1,13 @@
+"""f1telemetry: replay historical F1 telemetry as a stream.
+
+The core modules (models, replay, aggregate) have no third-party dependencies,
+so the library can be published on its own later. FastF1, Kafka and
+PostgreSQL support live behind optional extras.
+"""
+
+from f1telemetry.aggregate import WindowAggregator, WindowStats
+from f1telemetry.models import CarSample, SessionRef
+from f1telemetry.replay import replay
+
+__all__ = ["CarSample", "SessionRef", "WindowAggregator", "WindowStats", "replay"]
+__version__ = "0.1.0"

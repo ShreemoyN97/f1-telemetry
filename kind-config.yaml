@@ -1,0 +1,14 @@
+# __DATA_DIR__ is replaced with this repo's data/ folder by `make up`,
+# so cached races are visible inside the cluster at /data.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: f1-telemetry
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: __DATA_DIR__
+        containerPath: /data
+        readOnly: true
+    extraPortMappings:
+      - containerPort: 30300   # Grafana NodePort
+        hostPort: 3000

@@ -1,0 +1,31 @@
+image:
+  repository: ghcr.io/OWNER/f1-telemetry   # make up overrides this with the local image
+  tag: dev
+  pullPolicy: IfNotPresent
+
+kafka:
+  name: telemetry
+  replicas: 1          # one node is enough on a laptop
+  storageSize: 5Gi
+  partitions: 6
+  retentionHours: 24
+
+timescaledb:
+  image: timescale/timescaledb:latest-pg17
+  storageSize: 5Gi
+  database: telemetry
+  user: telemetry
+  password: local-only-change-me   # local kind cluster only; use a Secret manager elsewhere
+
+grafana:
+  image: grafana/grafana:latest
+  nodePort: 30300
+  adminPassword: local-only-change-me
+
+replayer:
+  enabled: false        # make replay switches it on
+  sessionFile: /data/2024-Monza-R.parquet
+  speed: "1"
+
+consumer:
+  windowMs: "10000"
