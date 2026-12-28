@@ -16,7 +16,7 @@ import urllib.request
 from collections.abc import Iterator
 from datetime import datetime
 
-from f1telemetry.models import CarSample, SessionRef
+from f1telemetry.models import CarSample, DriverInfo, SessionRef
 
 BASE_URL = "https://api.openf1.org/v1"
 USER_AGENT = "f1telemetry (personal project)"
@@ -81,6 +81,24 @@ def find_session(ref: SessionRef) -> dict:
 
 def _ms_since(start: datetime, stamp: str) -> int:
     return int((datetime.fromisoformat(stamp) - start).total_seconds() * 1000)
+
+
+def load_openf1_drivers(ref: SessionRef) -> list[DriverInfo]:
+    """Return each car number's driver and team for a session."""
+    key = find_session(ref)["session_key"]
+    drivers: dict[str, DriverInfo] = {}
+    for row in _get("drivers", session_key=key):
+        number = str(row["driver_number"])
+        colour = (row.get("team_colour") or "").lstrip("#")
+        drivers[number] = DriverInfo(
+            session_key=ref.key,
+            driver=number,
+            acronym=row.get("name_acronym") or number,
+            full_name=row.get("full_name") or "",
+            team=row.get("team_name") or "Unknown",
+            team_colour=f"#{colour}" if colour else "",
+        )
+    return sorted(drivers.values(), key=lambda d: int(d.driver))
 
 
 def load_openf1(ref: SessionRef) -> Iterator[CarSample]:

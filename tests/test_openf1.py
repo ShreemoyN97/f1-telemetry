@@ -23,7 +23,17 @@ def fake_get(path, **params):
         assert params == {"year": 2024, "session_name": "Race"}
         return SESSIONS
     if path == "drivers":
-        return [{"driver_number": 16}, {"driver_number": 4}, {"driver_number": 16}]
+        return [
+            {
+                "driver_number": 16,
+                "name_acronym": "LEC",
+                "full_name": "Charles LECLERC",
+                "team_name": "Ferrari",
+                "team_colour": "E8002D",
+            },
+            {"driver_number": 4, "name_acronym": "NOR", "team_name": "McLaren"},
+            {"driver_number": 16, "name_acronym": "LEC", "team_name": "Ferrari"},
+        ]
     if path == "car_data":
         return [
             {
@@ -63,3 +73,14 @@ def test_load_openf1_skips_pre_session_samples(monkeypatch):
 
     monkeypatch.setattr(openf1, "_get", get)
     assert list(openf1.load_openf1(SessionRef.parse("2024:Monza:R"))) == []
+
+
+def test_load_openf1_drivers_maps_and_dedupes(monkeypatch):
+    monkeypatch.setattr(openf1, "_get", fake_get)
+    drivers = openf1.load_openf1_drivers(SessionRef.parse("2024:Monza:R"))
+    assert [(d.driver, d.acronym, d.team) for d in drivers] == [
+        ("4", "NOR", "McLaren"),
+        ("16", "LEC", "Ferrari"),
+    ]
+    assert drivers[0].team_colour == ""
+    assert drivers[0].session_key == "2024-monza-R"

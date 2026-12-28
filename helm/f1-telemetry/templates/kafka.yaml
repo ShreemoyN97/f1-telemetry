@@ -59,3 +59,16 @@ spec:
   replicas: 1
   config:
     retention.ms: {{ mul .Values.kafka.retentionHours 3600000 | int64 }}
+---
+# One record per driver per session, keyed session:driver. Compaction keeps the latest.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: f1.drivers
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.name }}
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    cleanup.policy: compact

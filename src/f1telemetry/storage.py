@@ -1,4 +1,4 @@
-"""Write samples and window stats to TimescaleDB. Needs the "stream" extra."""
+"""Write samples, window stats and drivers to TimescaleDB. Needs the "stream" extra."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import astuple
 
 from f1telemetry.aggregate import WindowStats
-from f1telemetry.models import CarSample
+from f1telemetry.models import CarSample, DriverInfo
 
 SCHEMA = """
 CREATE EXTENSION IF NOT EXISTS timescaledb;
@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS window_stats (
 );
 -- Wall-clock time the window was written, so Grafana can show a replay as it happens.
 ALTER TABLE window_stats ADD COLUMN IF NOT EXISTS ingested_at timestamptz NOT NULL DEFAULT now();
+
+CREATE TABLE IF NOT EXISTS drivers (
+    session_key text NOT NULL,
+    driver      text NOT NULL,
+    acronym     text NOT NULL,
+    full_name   text,
+    team        text NOT NULL,
+    team_colour text,
+    PRIMARY KEY (session_key, driver)
+);
 """
 
 
@@ -69,8 +79,28 @@ class TimescaleWriter:
             cur.executemany(
                 "INSERT INTO window_stats (session_key, driver, window_start_ms, samples,"
                 " avg_speed_kph, max_speed_kph, avg_throttle_pct, brake_pct)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                # A replay of the same session rewrites its windows and stamps them
+                # with the current time, so the dashboard shows every replay live.
+                " ON CONFLICT (session_key, driver, window_start_ms) DO UPDATE SET"
+                " samples = EXCLUDED.samples, avg_speed_kph = EXCLUDED.avg_speed_kph,"
+                " max_speed_kph = EXCLUDED.max_speed_kph,"
+                " avg_throttle_pct = EXCLUDED.avg_throttle_pct,"
+                " brake_pct = EXCLUDED.brake_pct, ingested_at = now()",
                 [astuple(w) for w in windows],
+            )
+
+    def write_drivers(self, drivers: Sequence[DriverInfo]) -> None:
+        if not drivers:
+            return
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO drivers (session_key, driver, acronym, full_name, team, team_colour)"
+                " VALUES (%s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (session_key, driver) DO UPDATE SET acronym = EXCLUDED.acronym,"
+                " full_name = EXCLUDED.full_name, team = EXCLUDED.team,"
+                " team_colour = EXCLUDED.team_colour",
+                [astuple(d) for d in drivers],
             )
 
     def close(self) -> None:

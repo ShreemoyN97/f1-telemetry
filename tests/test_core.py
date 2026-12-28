@@ -1,6 +1,6 @@
 import pytest
 
-from f1telemetry import CarSample, SessionRef, WindowAggregator, replay
+from f1telemetry import CarSample, DriverInfo, SessionRef, WindowAggregator, replay
 
 
 def sample(t_ms: int, driver: str = "16", speed: float = 300.0, brake: bool = False) -> CarSample:
@@ -18,6 +18,8 @@ def test_session_ref_parse_and_key():
 def test_json_round_trip():
     s = sample(1234, brake=True)
     assert CarSample.from_json(s.to_json()) == s
+    d = DriverInfo("2024-monza-R", "16", "LEC", "Charles Leclerc", "Ferrari", "#E8002D")
+    assert DriverInfo.from_json(d.to_json()) == d
 
 
 class FakeClock:
