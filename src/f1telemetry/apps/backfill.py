@@ -4,7 +4,8 @@
     f1t-backfill 2018 --sessions R,Q --root data/raw
 
 Needs an F1 TV sign-in first: python -m fastf1 auth f1tv --authenticate
-Re-running skips sessions already complete. FastF1's download cache is cleared after
+Re-running skips sessions already complete. --fill-from-ergast fills races that have
+no lap data with Ergast lap times and pit stops. FastF1's download cache is cleared after
 each session (the Parquet files are the record), unless --keep-cache is given.
 """
 
@@ -15,7 +16,7 @@ import logging
 from collections import Counter
 from pathlib import Path
 
-from f1telemetry.backfill import backfill_season, plan_season
+from f1telemetry.backfill import backfill_season, fill_from_ergast, plan_season
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -28,6 +29,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cache-dir", default=".fastf1-cache/backfill", help="FastF1 cache")
     parser.add_argument("--keep-cache", action="store_true", help="keep FastF1's download cache")
     parser.add_argument("--pause", type=float, default=3.0, help="seconds between sessions")
+    parser.add_argument(
+        "--fill-from-ergast",
+        action="store_true",
+        help="fill races with no lap data from Ergast lap times and pit stops",
+    )
     parser.add_argument(
         "--retry-incomplete", action="store_true", help="re-fetch sessions saved with feeds missing"
     )
@@ -59,6 +65,9 @@ def main(argv: list[str] | None = None) -> None:
             pause_s=args.pause,
             retry_incomplete=args.retry_incomplete,
         )
+        if args.fill_from_ergast:
+            for r in fill_from_ergast(year, args.root):
+                print(f"  {r['event']} {r['code']}: filled {r['supplements']} from Ergast")
         status = Counter(r["status"] for r in records)
         incomplete = [r for r in records if r.get("missing")]
         print(

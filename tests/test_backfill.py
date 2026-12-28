@@ -135,3 +135,32 @@ def test_retry_incomplete_and_cache_kept_after_failure(tmp_path):
         2018, tmp_path, plans=[other], load=broken, after_session=lambda: cleared.append(1)
     )
     assert len(cleared) == 3  # cache not cleared after a failure
+
+
+def test_fill_from_ergast_only_fills_races_without_laps(tmp_path):
+    from f1telemetry.backfill import fill_from_ergast
+
+    plans = plan_season(2018, schedule=SCHEDULE)
+
+    class NoLaps(FakeSession):
+        @property
+        def laps(self):
+            raise RuntimeError("no laps")
+
+        @laps.setter
+        def laps(self, value):
+            pass
+
+    backfill_season(2018, tmp_path, plans=plans, load=lambda p: NoLaps())
+    calls = []
+
+    def laps(year, rnd):
+        calls.append((year, rnd))
+        return [{"Driver": "VET", "LapNumber": 1, "LapTimeMs": 85000}]
+
+    filled = fill_from_ergast(2018, tmp_path, laps=laps, pit_stops=lambda y, r: [])
+    assert calls == [(2018, 1)]  # the race only, not practice or qualifying
+    assert filled[0]["supplements"] == {"laps_ergast": 1}
+    race = plans[2].directory(tmp_path)
+    assert pd.read_parquet(race / "laps_ergast.parquet")["LapTimeMs"].tolist() == [85000]
+    assert fill_from_ergast(2018, tmp_path, laps=laps, pit_stops=lambda y, r: []) == []

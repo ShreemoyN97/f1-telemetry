@@ -233,3 +233,47 @@ def backfill_season(
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(records, indent=2))
     return records
+
+
+def fill_from_ergast(
+    year: int,
+    root: str | Path,
+    laps: Callable[[int, int], list[dict]] | None = None,
+    pit_stops: Callable[[int, int], list[dict]] | None = None,
+) -> list[dict]:
+    """Fill saved races that have no lap data with Ergast lap times and pit stops.
+
+    Writes laps_ergast.parquet and pit_stops_ergast.parquet beside F1's own files, so
+    the source of every row stays clear, and records them in _session.json under
+    "supplements". Returns the updated records.
+    """
+    import pandas as pd
+
+    from f1telemetry import ergast
+
+    laps = laps or ergast.race_laps
+    pit_stops = pit_stops or ergast.race_pit_stops
+    filled = []
+    for marker in sorted(Path(root, f"season={year}").glob("event=*/session=R/" + MARKER)):
+        record = json.loads(marker.read_text())
+        if "laps" not in record.get("missing", []) or "laps_ergast" in record.get(
+            "supplements", {}
+        ):
+            continue
+        lap_rows = laps(year, record["round"])
+        pit_rows = pit_stops(year, record["round"])
+        if not lap_rows:
+            log.warning("%s %s: Ergast has no laps either", year, record["event"])
+            continue
+        pd.DataFrame(lap_rows).to_parquet(marker.parent / "laps_ergast.parquet", index=False)
+        supplements = {"laps_ergast": len(lap_rows)}
+        if pit_rows:
+            pd.DataFrame(pit_rows).to_parquet(
+                marker.parent / "pit_stops_ergast.parquet", index=False
+            )
+            supplements["pit_stops_ergast"] = len(pit_rows)
+        record["supplements"] = {**record.get("supplements", {}), **supplements}
+        marker.write_text(json.dumps(record, indent=2))
+        log.info("%s %s: filled %s from Ergast", year, record["event"], supplements)
+        filled.append(record)
+    return filled
