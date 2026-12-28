@@ -28,6 +28,11 @@ metadata:
     {{- include "f1t.labels" . | nindent 4 }}
 spec:
   kafka:
+    resources:
+      {{- toYaml .Values.kafka.resources | nindent 6 }}
+    jvmOptions:
+      -Xms: {{ .Values.kafka.heap }}
+      -Xmx: {{ .Values.kafka.heap }}
     listeners:
       - name: plain
         port: 9092
@@ -40,7 +45,10 @@ spec:
       default.replication.factor: 1
       min.insync.replicas: 1
   entityOperator:
-    topicOperator: {}
+    topicOperator:
+      resources:
+        requests: {memory: 256Mi, cpu: 50m}
+        limits: {memory: 384Mi}
 ---
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaTopic

@@ -19,6 +19,8 @@ spec:
           image: {{ include "f1t.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["f1t-consumer"]
+          resources:
+            {{- toYaml .Values.consumer.resources | nindent 12 }}
           env:
             - name: KAFKA_BOOTSTRAP
               value: {{ include "f1t.bootstrap" . }}

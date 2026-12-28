@@ -39,6 +39,8 @@ spec:
       containers:
         - name: timescaledb
           image: {{ .Values.timescaledb.image }}
+          resources:
+            {{- toYaml .Values.timescaledb.resources | nindent 12 }}
           ports:
             - containerPort: 5432
           env:

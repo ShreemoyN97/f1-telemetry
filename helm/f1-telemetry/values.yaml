@@ -9,6 +9,11 @@ kafka:
   storageSize: 5Gi
   partitions: 6
   retentionHours: 24
+  # Sized for a laptop with 8 GB of RAM and about 5 GB given to Docker.
+  heap: 512m
+  resources:
+    requests: {memory: 768Mi, cpu: 250m}
+    limits: {memory: 1Gi}
 
 timescaledb:
   image: timescale/timescaledb:latest-pg17
@@ -16,16 +21,28 @@ timescaledb:
   database: telemetry
   user: telemetry
   password: local-only-change-me   # local kind cluster only; use a Secret manager elsewhere
+  resources:
+    requests: {memory: 256Mi, cpu: 100m}
+    limits: {memory: 768Mi}
 
 grafana:
   image: grafana/grafana:latest
   nodePort: 30300
   adminPassword: local-only-change-me
+  resources:
+    requests: {memory: 128Mi, cpu: 50m}
+    limits: {memory: 384Mi}
 
 replayer:
   enabled: false        # make replay switches it on
   sessionFile: /data/2024-Monza-R.parquet
   speed: "1"
+  resources:
+    requests: {memory: 256Mi, cpu: 100m}
+    limits: {memory: 1Gi}   # one race is loaded into memory before replaying
 
 consumer:
   windowMs: "10000"
+  resources:
+    requests: {memory: 128Mi, cpu: 100m}
+    limits: {memory: 384Mi}
