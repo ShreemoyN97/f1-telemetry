@@ -10,6 +10,11 @@ prohibit republishing, redistributing or commercially exploiting their material 
 written permission. OpenF1 already serves raw historical and live timing data as a free
 JSON/CSV API.
 
+In December 2026 FastF1 downloads of historical sessions returned HTTP 401 without an
+F1 TV sign-in, so the default source became OpenF1, whose free tier serves every session
+since 2023 with no sign-in (3 requests a second, 30 a minute) for personal,
+non-commercial use. FastF1 stays as an optional source.
+
 ## Decision
 - The repository and any future package ship **code only**. Like FastF1, the library
   fetches data on the user's own machine; no raw sessions are committed or published.
@@ -22,5 +27,5 @@ JSON/CSV API.
 
 ## References
 - [FastF1 notice](https://docs.fastf1.dev/index.html)
-- [OpenF1](https://github.com/br-g/openf1)
+- [OpenF1](https://openf1.org) and [its repository](https://github.com/br-g/openf1)
 - [Formula 1 legal notices](https://formula1.com/en/information/legal-notices.7egvZU48hzrypubGBNcQKt)
