@@ -171,6 +171,31 @@ def _with_default_timeout(session_class: type, timeout: tuple[float, float]) -> 
     session_class.send = send_with_timeout
 
 
+def _session_names(plan: SessionPlan) -> list[str]:
+    """Names to ask FastF1 for, most likely first.
+
+    The short code works whichever schedule named the session, but FastF1 takes "SQ"
+    only from 2024: 2023's Sprint Shootout is "SS".
+    """
+    names = [plan.code] if plan.code in SESSION_CODES.values() else []
+    if plan.code == "SQ":
+        names.append("SS")
+    if plan.session != "Practice":  # not a name FastF1 knows
+        names.append(plan.session)
+    return list(dict.fromkeys(names))
+
+
+def _get_session(fastf1: Any, plan: SessionPlan) -> Any:
+    names = _session_names(plan)
+    for name in names:
+        try:
+            return fastf1.get_session(plan.season, plan.round, name)
+        except ValueError:
+            if name == names[-1]:
+                raise
+    raise AssertionError("unreachable")
+
+
 def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.sleep) -> Any:
     import fastf1
     import requests
@@ -181,9 +206,7 @@ def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.s
     waits = network_failures = 0
     while True:
         try:
-            # The short code works whichever schedule named the session.
-            name = plan.code if plan.code in SESSION_CODES.values() else plan.session
-            session = fastf1.get_session(plan.season, plan.round, name)
+            session = _get_session(fastf1, plan)
             session.load(laps=True, telemetry=True, weather=True, messages=True)
             return session
         # Downloads already made stay in FastF1's cache, so each retry resumes.

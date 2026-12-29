@@ -213,3 +213,28 @@ def test_a_stalled_download_is_retried(monkeypatch):
         pass
     else:
         raise AssertionError("expected the timeout to be raised after the retries")
+
+
+def test_sprint_shootout_falls_back_to_its_2023_code(monkeypatch):
+    import fastf1
+
+    from f1telemetry import backfill
+
+    asked = []
+
+    def get_session(season, round_, name):
+        asked.append(name)
+        if name == "SQ":
+            raise ValueError("Session type 'SQ' does not exist for this event")
+        return name
+
+    monkeypatch.setattr(fastf1, "get_session", get_session)
+    plan = backfill.SessionPlan(
+        2023, 4, "Azerbaijan Grand Prix", "Baku", "Azerbaijan", "Sprint Shootout", "SQ", ""
+    )
+    assert backfill._get_session(fastf1, plan) == "SS"
+    assert asked == ["SQ", "SS"]
+    imola = backfill.SessionPlan(
+        2020, 13, "Emilia Romagna", "Imola", "Italy", "Practice", "FP1", ""
+    )
+    assert backfill._session_names(imola) == ["FP1"]
