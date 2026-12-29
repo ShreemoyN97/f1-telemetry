@@ -17,7 +17,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -145,8 +145,12 @@ def session_frames(session: Any) -> dict[str, Any]:
     return frames
 
 
-RATE_LIMIT_WAIT_S = 300  # FastF1 allows 500 downloads an hour: wait, then try again
-RATE_LIMIT_MAX_WAITS = 18  # gives up after 90 minutes
+# FastF1 allows 500 downloads in any rolling hour, and refuses the next one. The
+# backfill waits until enough of the counted downloads are an hour old, then resumes.
+RATE_LIMIT_WAIT_S = 300  # used when FastF1's counter cannot be read
+RATE_LIMIT_FREE_CALLS = 25  # downloads to free before resuming: about one session
+RATE_LIMIT_MARGIN_S = 2.0
+RATE_LIMIT_MAX_WAIT_S = 90 * 60  # gives up on a session after waiting this long in all
 # FastF1 sends its requests with no timeout, so a connection that stops answering
 # blocks forever. Seconds to connect, and seconds of silence while reading.
 REQUEST_TIMEOUT_S = (30, 180)
@@ -196,6 +200,84 @@ def _get_session(fastf1: Any, plan: SessionPlan) -> Any:
     raise AssertionError("unreachable")
 
 
+REQUEST_TIMES = "_fastf1_requests.json"  # in the raw zone: FastF1's counter between runs
+
+
+def _fastf1_counters() -> list[Any]:
+    """FastF1's hourly request counters, or [] if this FastF1 does not have them."""
+    try:
+        from fastf1.req import _SessionWithRateLimiting
+
+        groups = _SessionWithRateLimiting._RATE_LIMITS.values()
+    except (ImportError, AttributeError):
+        return []
+    return [
+        lim
+        for group in groups
+        for lim in group
+        if hasattr(lim, "_timestamps") and hasattr(lim, "_info") and hasattr(lim, "_interval")
+    ]
+
+
+def save_request_times(path: str | Path, counters: Iterable[Any] | None = None) -> None:
+    """Write the last hour of FastF1's request times, so the next run counts them too.
+
+    FastF1 keeps its count in memory only: without this, a restarted backfill could send
+    a fresh 500 requests within the same hour as the last run's.
+    """
+    counters = _fastf1_counters() if counters is None else counters
+    now = time.time()
+    times = {lim._info: [t for t in lim._timestamps if t > now - lim._interval] for lim in counters}
+    Path(path).write_text(json.dumps(times))
+
+
+def restore_request_times(path: str | Path, counters: Iterable[Any] | None = None) -> int:
+    """Load request times an earlier run saved; returns how many still count."""
+    path = Path(path)
+    if not path.exists():
+        return 0
+    saved = json.loads(path.read_text())
+    counters = _fastf1_counters() if counters is None else counters
+    now, restored = time.time(), 0
+    for lim in counters:
+        recent = sorted(t for t in saved.get(lim._info, []) if t > now - lim._interval)
+        merged = sorted([*recent, *lim._timestamps])
+        lim._timestamps.clear()
+        lim._timestamps.extend(merged)  # the deque keeps the newest when it overflows
+        restored = max(restored, len(recent))
+    return restored
+
+
+def _rate_limit_wait_s(limiters: Iterable[Any] | None = None, now: float | None = None) -> float:
+    """Seconds until FastF1's hourly limit lets RATE_LIMIT_FREE_CALLS more downloads through.
+
+    Reads the times FastF1 keeps of its last 500 downloads: a download is refused while
+    all of them are under an hour old, so once the oldest few pass the hour, as many new
+    ones are allowed. FastF1 counts refused attempts too, which is why the backfill
+    sleeps once for the whole wait instead of trying again every few minutes. Falls back
+    to RATE_LIMIT_WAIT_S if the counter cannot be read, e.g. after a FastF1 change.
+    """
+    if limiters is None:
+        limiters = _fastf1_counters()
+    now = time.time() if now is None else now
+    waits = []
+    try:
+        for lim in limiters:
+            stamps = getattr(lim, "_timestamps", None)
+            interval = getattr(lim, "_interval", None)
+            if stamps is None or interval is None or len(stamps) < stamps.maxlen:
+                continue
+            # The next download pushes out the oldest time; the one after it must be
+            # an hour old. Freeing more slots at once skips a pause per download.
+            freed = stamps[min(RATE_LIMIT_FREE_CALLS, len(stamps) - 1)]
+            waits.append(freed + interval - now)
+    except (TypeError, IndexError):
+        return RATE_LIMIT_WAIT_S
+    if not waits:
+        return RATE_LIMIT_WAIT_S
+    return min(max(max(waits), 0.0) + RATE_LIMIT_MARGIN_S, RATE_LIMIT_MAX_WAIT_S)
+
+
 def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.sleep) -> Any:
     import fastf1
     import requests
@@ -203,7 +285,8 @@ def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.s
     from fastf1.req import _SessionWithRateLimiting
 
     _with_default_timeout(_SessionWithRateLimiting, REQUEST_TIMEOUT_S)
-    waits = network_failures = 0
+    waited_s = 0.0
+    network_failures = 0
     while True:
         try:
             session = _get_session(fastf1, plan)
@@ -211,11 +294,15 @@ def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.s
             return session
         # Downloads already made stay in FastF1's cache, so each retry resumes.
         except RateLimitExceededError:
-            waits += 1
-            if waits > RATE_LIMIT_MAX_WAITS:
+            if waited_s >= RATE_LIMIT_MAX_WAIT_S:
                 raise
-            log.info("download limit reached; waiting %d s", RATE_LIMIT_WAIT_S)
-            sleep(RATE_LIMIT_WAIT_S)
+            wait_s = _rate_limit_wait_s()
+            resume = datetime.now().astimezone() + timedelta(seconds=wait_s)
+            log.info(
+                "download limit reached; waiting %.0f s, until %s", wait_s, f"{resume:%H:%M:%S}"
+            )
+            sleep(wait_s)
+            waited_s += wait_s
         except (requests.Timeout, requests.ConnectionError) as exc:
             network_failures += 1
             if network_failures > NETWORK_RETRIES:

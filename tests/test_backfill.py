@@ -238,3 +238,62 @@ def test_sprint_shootout_falls_back_to_its_2023_code(monkeypatch):
         2020, 13, "Emilia Romagna", "Imola", "Italy", "Practice", "FP1", ""
     )
     assert backfill._session_names(imola) == ["FP1"]
+
+
+def test_rate_limit_wait_is_read_from_fastf1s_counter():
+    import collections
+
+    from f1telemetry import backfill
+
+    class Limiter:
+        def __init__(self, stamps, calls=500, interval=3600.0):
+            self._timestamps = collections.deque(stamps, maxlen=calls)
+            self._interval = interval
+
+    now = 10_000.0
+    # 500 downloads, one a second, the oldest 3000 s ago: the 26th oldest (index 25)
+    # turns an hour old in 625 s, which lets 25 more through.
+    full = Limiter([now - 3000 + i for i in range(500)])
+    expected = 625 + backfill.RATE_LIMIT_MARGIN_S
+    assert backfill._rate_limit_wait_s([full], now) == expected
+    # A limiter that is not full does not hold the backfill up.
+    assert backfill._rate_limit_wait_s([full, Limiter([now] * 10)], now) == expected
+    # Nothing readable: fall back to the fixed wait.
+    assert backfill._rate_limit_wait_s([object()], now) == backfill.RATE_LIMIT_WAIT_S
+    # Times already past the hour: resume straight away.
+    old = Limiter([now - 7200 + i for i in range(500)])
+    assert backfill._rate_limit_wait_s([old], now) == backfill.RATE_LIMIT_MARGIN_S
+
+
+def test_fastf1s_limiter_still_has_the_fields_the_wait_reads():
+    from fastf1.req import _SessionWithRateLimiting
+
+    from f1telemetry import backfill
+
+    limiters = [lim for group in _SessionWithRateLimiting._RATE_LIMITS.values() for lim in group]
+    counters = [lim for lim in limiters if hasattr(lim, "_timestamps")]
+    assert counters and all(hasattr(lim, "_interval") for lim in counters)
+    assert backfill._rate_limit_wait_s() == backfill.RATE_LIMIT_WAIT_S  # nothing full yet
+
+
+def test_request_times_carry_over_to_the_next_run(tmp_path):
+    import collections
+    import time
+
+    from f1telemetry import backfill
+
+    class Counter:
+        def __init__(self, stamps=()):
+            self._timestamps = collections.deque(stamps, maxlen=500)
+            self._interval = 3600.0
+            self._info = "any API: 500 calls/h"
+
+    now = time.time()
+    last_run = Counter([now - 7200, now - 600, now - 60])  # the first is over an hour old
+    path = tmp_path / backfill.REQUEST_TIMES
+    backfill.save_request_times(path, [last_run])
+
+    this_run = Counter([now - 30])
+    assert backfill.restore_request_times(path, [this_run]) == 2
+    assert list(this_run._timestamps) == [now - 600, now - 60, now - 30]
+    assert backfill.restore_request_times(tmp_path / "none.json", [Counter()]) == 0

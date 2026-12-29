@@ -12,11 +12,21 @@ each session (the Parquet files are the record), unless --keep-cache is given.
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
+import signal
+import sys
 from collections import Counter
 from pathlib import Path
 
-from f1telemetry.backfill import backfill_season, fill_from_ergast, plan_season
+from f1telemetry.backfill import (
+    REQUEST_TIMES,
+    backfill_season,
+    fill_from_ergast,
+    plan_season,
+    restore_request_times,
+    save_request_times,
+)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -48,11 +58,23 @@ def main(argv: list[str] | None = None) -> None:
 
     Path(args.cache_dir).mkdir(parents=True, exist_ok=True)
     fastf1.Cache.configure(cache_dir=args.cache_dir)
-    clear = (
-        (lambda: None)
-        if args.keep_cache
-        else (lambda: fastf1.Cache.clear_cache(args.cache_dir, deep=True))
-    )
+    # Carry FastF1's hourly request count over from the last run, and save it on the way
+    # out, including when the run is stopped (SIGTERM, e.g. kill).
+    request_times = Path(args.root) / REQUEST_TIMES
+    Path(args.root).mkdir(parents=True, exist_ok=True)
+    restored = restore_request_times(request_times)
+    if restored:
+        logging.getLogger("f1t.backfill").info(
+            "%d requests from the last run still count towards this hour", restored
+        )
+    atexit.register(save_request_times, request_times)
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+
+    def clear() -> None:
+        save_request_times(request_times)
+        if not args.keep_cache:
+            fastf1.Cache.clear_cache(args.cache_dir, deep=True)
+
     wanted = set(args.sessions.upper().split(",")) if args.sessions else None
 
     for year in args.seasons:
