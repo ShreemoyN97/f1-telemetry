@@ -169,3 +169,47 @@ def test_fill_from_ergast_only_fills_races_without_laps(tmp_path):
     race = plans[2].directory(tmp_path)
     assert pd.read_parquet(race / "laps_ergast.parquet")["LapTimeMs"].tolist() == [85000]
     assert fill_from_ergast(2018, tmp_path, laps=laps, pit_stops=lambda y, r: []) == []
+
+
+def test_requests_get_a_timeout_unless_they_set_one():
+    from f1telemetry.backfill import _with_default_timeout
+
+    class FakeSession:
+        def send(self, request, **kwargs):
+            return kwargs.get("timeout")
+
+    _with_default_timeout(FakeSession, (30, 180))
+    _with_default_timeout(FakeSession, (30, 180))  # a second call does not wrap twice
+    assert FakeSession().send("req", timeout=None) == (30, 180)
+    assert FakeSession().send("req") == (30, 180)
+    assert FakeSession().send("req", timeout=5) == 5
+
+
+def test_a_stalled_download_is_retried(monkeypatch):
+    import fastf1
+    import requests
+
+    from f1telemetry import backfill
+
+    calls = []
+
+    class FakeSession:
+        def load(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) < 3:
+                raise requests.ReadTimeout("no answer")
+
+    monkeypatch.setattr(fastf1, "get_session", lambda *args: FakeSession())
+    plan = backfill.SessionPlan(2022, 14, "Belgian Grand Prix", "Spa", "Belgium", "Race", "R", "")
+    waits = []
+    assert isinstance(backfill._load_with_fastf1(plan, sleep=waits.append), FakeSession)
+    assert waits == [backfill.NETWORK_RETRY_WAIT_S] * 2
+
+    calls.clear()
+    monkeypatch.setattr(backfill, "NETWORK_RETRIES", 1)
+    try:
+        backfill._load_with_fastf1(plan, sleep=waits.append)
+    except requests.ReadTimeout:
+        pass
+    else:
+        raise AssertionError("expected the timeout to be raised after the retries")

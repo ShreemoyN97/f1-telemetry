@@ -147,26 +147,58 @@ def session_frames(session: Any) -> dict[str, Any]:
 
 RATE_LIMIT_WAIT_S = 300  # FastF1 allows 500 downloads an hour: wait, then try again
 RATE_LIMIT_MAX_WAITS = 18  # gives up after 90 minutes
+# FastF1 sends its requests with no timeout, so a connection that stops answering
+# blocks forever. Seconds to connect, and seconds of silence while reading.
+REQUEST_TIMEOUT_S = (30, 180)
+NETWORK_RETRIES = 3
+NETWORK_RETRY_WAIT_S = 60
+
+
+def _with_default_timeout(session_class: type, timeout: tuple[float, float]) -> None:
+    """Give every request sent through session_class a timeout unless it has one."""
+    send = session_class.send
+    if getattr(send, "_f1t_timeout", None) == timeout:
+        return
+    original = getattr(send, "_f1t_original", send)
+
+    def send_with_timeout(self, request, **kwargs):
+        if kwargs.get("timeout") is None:
+            kwargs["timeout"] = timeout
+        return original(self, request, **kwargs)
+
+    send_with_timeout._f1t_timeout = timeout
+    send_with_timeout._f1t_original = original
+    session_class.send = send_with_timeout
 
 
 def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.sleep) -> Any:
     import fastf1
+    import requests
     from fastf1.exceptions import RateLimitExceededError
+    from fastf1.req import _SessionWithRateLimiting
 
-    for attempt in range(RATE_LIMIT_MAX_WAITS + 1):
+    _with_default_timeout(_SessionWithRateLimiting, REQUEST_TIMEOUT_S)
+    waits = network_failures = 0
+    while True:
         try:
             # The short code works whichever schedule named the session.
             name = plan.code if plan.code in SESSION_CODES.values() else plan.session
             session = fastf1.get_session(plan.season, plan.round, name)
             session.load(laps=True, telemetry=True, weather=True, messages=True)
             return session
+        # Downloads already made stay in FastF1's cache, so each retry resumes.
         except RateLimitExceededError:
-            if attempt == RATE_LIMIT_MAX_WAITS:
+            waits += 1
+            if waits > RATE_LIMIT_MAX_WAITS:
                 raise
             log.info("download limit reached; waiting %d s", RATE_LIMIT_WAIT_S)
-            # Downloads already made stay in FastF1's cache, so the retry resumes.
             sleep(RATE_LIMIT_WAIT_S)
-    raise AssertionError("unreachable")
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            network_failures += 1
+            if network_failures > NETWORK_RETRIES:
+                raise
+            log.warning("network error (%s); retrying in %d s", exc, NETWORK_RETRY_WAIT_S)
+            sleep(NETWORK_RETRY_WAIT_S)
 
 
 def fetch_session(
