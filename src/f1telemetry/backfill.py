@@ -24,6 +24,7 @@ from typing import Any
 log = logging.getLogger("f1t.backfill")
 
 SESSION_CODES = {
+    "Practice": "FP1",  # Ergast's name for the only practice of a one-practice weekend (Imola 2020)
     "Practice 1": "FP1",
     "Practice 2": "FP2",
     "Practice 3": "FP3",
@@ -154,7 +155,9 @@ def _load_with_fastf1(plan: SessionPlan, sleep: Callable[[float], None] = time.s
 
     for attempt in range(RATE_LIMIT_MAX_WAITS + 1):
         try:
-            session = fastf1.get_session(plan.season, plan.round, plan.session)
+            # The short code works whichever schedule named the session.
+            name = plan.code if plan.code in SESSION_CODES.values() else plan.session
+            session = fastf1.get_session(plan.season, plan.round, name)
             session.load(laps=True, telemetry=True, weather=True, messages=True)
             return session
         except RateLimitExceededError:
@@ -211,7 +214,8 @@ def backfill_season(
     after_session runs after each saved session (e.g. to clear FastF1's cache), not after
     a failure, so a later retry can reuse what was already downloaded.
     Writes <root>/season=YYYY/_coverage.json listing every session's status, rows per
-    feed and missing feeds, and returns the same records.
+    feed and missing feeds, and returns this run's records. Sessions left out of plans
+    keep their earlier entries in the file.
     """
     plans = list(plans) if plans is not None else plan_season(year)
     records = []
@@ -231,8 +235,16 @@ def backfill_season(
             time.sleep(pause_s)
     report = Path(root) / f"season={year}" / "_coverage.json"
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps(records, indent=2))
+    report.write_text(json.dumps(_merge_coverage(report, records), indent=2))
     return records
+
+
+def _merge_coverage(report: Path, records: list[dict]) -> list[dict]:
+    """Earlier entries for sessions not in this run, plus this run's, in calendar order."""
+    fresh = {(r["round"], r["code"]) for r in records}
+    earlier = json.loads(report.read_text()) if report.exists() else []
+    kept = [r for r in earlier if (r["round"], r["code"]) not in fresh]
+    return sorted(kept + records, key=lambda r: (r["round"], r.get("start_utc") or ""))
 
 
 def fill_from_ergast(

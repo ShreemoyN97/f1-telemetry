@@ -20,7 +20,7 @@ SCHEDULE = pd.DataFrame(
             "EventName": "Australian Grand Prix",
             "Location": "Melbourne",
             "Country": "Australia",
-            "Session1": "Practice 1",
+            "Session1": "Practice",
             "Session1DateUtc": pd.Timestamp("2018-03-23 01:00"),
             "Session2": "Qualifying",
             "Session2DateUtc": pd.Timestamp("2018-03-24 06:00"),
@@ -91,6 +91,11 @@ def test_backfill_writes_feeds_and_resumes(tmp_path):
     assert all(r["skipped"] for r in again)
     coverage = json.loads((tmp_path / "season=2018" / "_coverage.json").read_text())
     assert len(coverage) == 3
+
+    # A run limited to some sessions keeps the others' entries.
+    backfill_season(2018, tmp_path, plans=plans[2:], load=load)
+    coverage = json.loads((tmp_path / "season=2018" / "_coverage.json").read_text())
+    assert [r["code"] for r in coverage] == ["FP1", "Q", "R"]
 
 
 def test_failed_session_is_recorded_and_retried(tmp_path):
