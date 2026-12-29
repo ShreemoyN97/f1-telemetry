@@ -1,0 +1,135 @@
+import json
+
+import pytest
+
+pd = pytest.importorskip("pandas")
+pytest.importorskip("sklearn")
+
+from f1telemetry.apps.pace import _settings, main  # noqa: E402
+from f1telemetry.pace import compound_ranks, long_runs, score, walk_forward  # noqa: E402
+
+
+def test_compounds_ranked_within_each_weekend():
+    laps = pd.DataFrame(
+        {
+            "session_id": ["2018-01-R"] * 3 + ["2021-01-R"] * 3 + ["2021-02-R"] * 2,
+            "compound": ["ULTRASOFT", "SUPERSOFT", "SOFT", "HARD", "MEDIUM", "SOFT"]
+            + ["MEDIUM", "SOFT"],
+        }
+    )
+    # The softest of each weekend is 2; a two-compound weekend keeps the softest at 2.
+    assert compound_ranks(laps).tolist() == [2, 1, 0, 0, 1, 2, 1, 2]
+
+
+def _laps(races=12, drivers=4, length=20):
+    rows = []
+    for rnd in range(1, races + 1):
+        for d in range(drivers):
+            for lap in range(2, length + 2):
+                ratio = 1.08 + 0.002 * d + 0.0005 * lap
+                rows.append(
+                    {
+                        "season": 2020 + (rnd > 6),
+                        "round": rnd,
+                        "event": f"e{rnd}",
+                        "driver": f"D{d}",
+                        "lap_number": lap,
+                        "tyre_life_laps": lap,
+                        "team_quali_gap": 0.002 * d,
+                        "ratio": ratio,
+                        "last_ratio": ratio - 0.0005,
+                        "reference_ms": 80000.0,
+                        "lap_time_ms": ratio * 80000,
+                        "clean": True,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def test_walk_forward_trains_only_on_earlier_races():
+    seen = []
+
+    class Recorder:
+        def fit(self, X, y):
+            seen.append(len(X))
+            return self
+
+        def predict(self, X):
+            return X["team_quali_gap"].to_numpy() + 1.08
+
+    laps = _laps()
+    predictions = walk_forward(
+        laps, ["team_quali_gap", "tyre_life_laps"], [2021], Recorder, min_train_races=3
+    )
+    per_race = 4 * 20
+    assert seen == [per_race * n for n in range(6, 12)]  # races 7-12, each on those before
+    assert set(predictions["round"]) == set(range(7, 13))
+    assert score(predictions)["laps"].iloc[0] == 6 * per_race
+
+
+def test_settings_from_sagemaker_hyperparameters(tmp_path):
+    hp = tmp_path / "hyperparameters.json"
+    hp.write_text(json.dumps({"max_iter": "50", "learning_rate": "0.1", "test_seasons": "2021"}))
+    args = type("A", (), {"hyperparameters": str(hp), "features": "pre_race", "max_iter": None})()
+    settings = _settings(args)
+    assert settings["max_iter"] == 50 and settings["learning_rate"] == 0.1
+    assert settings["test_seasons"] == [2021] and settings["features"] == "pre_race"
+
+
+def test_train_writes_model_and_scores(tmp_path):
+    data = tmp_path / "pace_laps.parquet"
+    laps = _laps()
+    from f1telemetry.pace import IN_RACE
+
+    for col in IN_RACE:
+        if col not in laps:
+            laps[col] = 0.0
+    laps.to_parquet(data)
+    main(
+        [
+            "train",
+            "--data",
+            str(data),
+            "--model-dir",
+            str(tmp_path / "model"),
+            "--output-dir",
+            str(tmp_path / "out"),
+            "--hyperparameters",
+            str(tmp_path / "none.json"),
+            "--test-seasons",
+            "2021",
+            "--max-iter",
+            "20",
+        ]
+    )
+    meta = json.loads((tmp_path / "model" / "model.json").read_text())
+    assert meta["trained_on"]["races"] == 12 and meta["params"]["max_iter"] == 20
+    assert (tmp_path / "model" / "model.joblib").exists()
+    assert (tmp_path / "out" / "scores_by_race.csv").exists()
+
+
+def test_long_runs_keep_steady_runs_and_compare_with_the_field():
+    rows = []
+    for d, (team, pace) in enumerate([("A", 90000), ("B", 90900), ("C", 90450)]):
+        for lap in range(1, 9):
+            time = pace + 50 * lap  # wear: 50 ms a lap, the same for everyone
+            if lap == 8:
+                time = 99000  # a cool-down lap: over 110% of the fastest, dropped
+            rows.append((f"D{d}", team, 1, lap, time))
+        rows.append((f"D{d}", team, 2, 1, 88000))  # a qualifying run: too short
+        rows.append((f"D{d}", team, 2, 2, 88100))
+    laps = pd.DataFrame(rows, columns=["driver", "team", "stint", "tyre_life_laps", "lap_time_ms"])
+    laps = laps.assign(
+        session_id="2021-01-FP2",
+        compound="MEDIUM",
+        track_status="1",
+        pit_in_ms=None,
+        pit_out_ms=None,
+        deleted=False,
+    )
+
+    runs = long_runs(laps)
+    assert len(runs) == 3 * 7  # seven steady laps per driver; short runs dropped
+    delta = runs.groupby("team")["delta"].median()
+    assert delta["A"] < 0 < delta["B"] and abs(delta["C"]) < 1e-3
+    assert runs["deg"].abs().max() < 1e-5  # the same wear for all, so ~none against the field

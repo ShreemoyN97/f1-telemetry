@@ -1,0 +1,351 @@
+"""Race pace model: predict each green-flag race lap's time.
+
+Lap times are modelled as a ratio to the weekend's reference time (pole, or the best dry
+practice lap when qualifying was wet), so one model covers every
+track. The features describe the tyre (compound, age), the fuel load (how far into the
+race), the weather, the layout and the car's qualifying pace. The in-race feature set
+adds the driver's own recent laps, known while the race runs.
+
+build_laps() turns the curated zone into one training row per clean race lap.
+walk_forward() scores a model race by race, training each time on earlier races only,
+the way it would be used during a season.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+# Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
+# uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
+# the softest of that weekend.
+DRY_COMPOUNDS = ("SUPERHARD", "HARD", "MEDIUM", "SOFT", "SUPERSOFT", "ULTRASOFT", "HYPERSOFT")
+GREEN = "1"  # track_status when the whole lap ran under green flags
+MAX_RATIO = 1.25  # slower than 125% of pole is a spin, damage or a slow lap, not pace
+WET_COMPOUNDS = ("INTERMEDIATE", "WET")
+WET_SHARE = 0.05  # qualifying with more wet-tyre laps than this is treated as wet
+# A practice long run: at least this many steady laps on one set of tyres.
+LONG_RUN_LAPS = 5
+LONG_RUN_PACE = 1.10  # laps slower than 110% of the session's fastest are not push laps
+LONG_RUN_STEADY = 1.03  # and laps over 103% of the run's median are cool-down or traffic
+LONG_RUN_FIELD = 3  # drivers needed on a compound in a session to compare against
+
+PRE_RACE = [
+    "compound_rank",  # 0 hardest of the weekend, 2 softest
+    "tyre_life_laps",
+    "fresh_tyre",
+    "race_fraction",  # fuel burned so far
+    "laps_remaining",
+    "track_temp_c",
+    "air_temp_c",
+    "humidity_pct",
+    "length_m",
+    "full_throttle_pct",
+    "braking_zones",
+    "avg_speed_kph",
+    "team_quali_gap",  # the team's best qualifying lap, as a fraction slower than pole
+    "wet_quali",
+    "driver_quali_gap",
+    "grid_position",
+    # Practice long runs, each compared with the field on the same compound and session.
+    "field_longrun_ratio",  # the field's median long-run lap, as a ratio to the reference
+    "field_longrun_slope",  # the field's change in lap time per lap of a run (fuel and wear)
+    "team_longrun_delta",  # fraction faster (-) or slower (+) than the field
+    "driver_longrun_delta",
+    "team_longrun_deg",  # extra time lost per lap of tyre age, as a fraction of lap time
+    "driver_longrun_laps",
+]
+IN_RACE = PRE_RACE + [
+    "position",
+    "last_ratio",  # the driver's last clean lap this race
+    "stint_median_ratio",  # median of the driver's clean laps so far this stint
+    "laps_since_clean",
+]
+FEATURE_SETS = {"pre_race": PRE_RACE, "in_race": IN_RACE}
+
+
+def _read(curated: Path, table: str, **filters: Any) -> pd.DataFrame:
+    conditions = [(k, "==", v) for k, v in filters.items()]
+    return pd.read_parquet(curated / table, filters=conditions or None)
+
+
+def compound_ranks(laps: pd.DataFrame) -> pd.Series:
+    """Rank each lap's dry compound among those used that weekend (0 hardest, 2 softest)."""
+    order = {c: i for i, c in enumerate(DRY_COMPOUNDS)}
+    event = laps["session_id"].str.rsplit("-", n=1).str[0]
+    hardness = laps["compound"].map(order)
+    used = pd.DataFrame({"event": event, "h": hardness}).dropna().drop_duplicates().sort_values("h")
+    used["rank"] = used.groupby("event").cumcount()
+    # A weekend with fewer than three compounds seen keeps the softest at 2.
+    used["rank"] += 3 - used.groupby("event")["h"].transform("size").clip(upper=3)
+    lookup = used.set_index(["event", "h"])["rank"]
+    keys = pd.MultiIndex.from_arrays([event, hardness])
+    return pd.Series(lookup.reindex(keys).to_numpy(), index=laps.index, dtype="float")
+
+
+def _quali_gaps(curated: Path) -> pd.DataFrame:
+    """Each event's reference time and each driver's and team's qualifying gap.
+
+    The reference is pole, unless qualifying was wet: then it is the fastest dry lap of
+    practice, since a wet pole says nothing about a dry race. Both are known before the race.
+    """
+    laps = pd.read_parquet(curated / "laps", columns=["session_id", "compound", "lap_time_ms"])
+    laps["event"] = laps["session_id"].str.rsplit("-", n=1).str[0]
+    code = laps["session_id"].str.rsplit("-", n=1).str[1]
+    is_wet = laps["compound"].isin(WET_COMPOUNDS)
+    wet_quali = is_wet[code == "Q"].groupby(laps["event"]).mean() > WET_SHARE
+    dry_practice = laps[code.str.startswith("FP") & ~is_wet]
+    practice_best = dry_practice.groupby("event")["lap_time_ms"].min()
+
+    d = _read(curated, "drivers", session_type="qualifying")
+    d["best_ms"] = d[["q1_ms", "q2_ms", "q3_ms"]].min(axis=1)
+    d = d.dropna(subset=["best_ms"])
+    d["event"] = d["session_id"].str.rsplit("-", n=1).str[0]
+    pole = d.groupby("event")["best_ms"].min().rename("pole_ms")
+    d = d.join(pole, on="event")
+    team = d.groupby(["event", "team"])["best_ms"].min().rename("team_best_ms")
+    d = d.join(team, on=["event", "team"])
+    d["driver_quali_gap"] = d["best_ms"] / d["pole_ms"] - 1
+    d["team_quali_gap"] = d["team_best_ms"] / d["pole_ms"] - 1
+    d["wet_quali"] = d["event"].map(wet_quali).fillna(False).astype(bool)
+    fallback = d["event"].map(practice_best)
+    d["reference_ms"] = d["pole_ms"].where(~d["wet_quali"] | fallback.isna(), fallback)
+    cols = ["driver_quali_gap", "team_quali_gap", "wet_quali", "reference_ms"]
+    return d[["event", "driver", *cols]]
+
+
+def long_runs(laps: pd.DataFrame) -> pd.DataFrame:
+    """Steady practice laps in runs of LONG_RUN_LAPS or more, with each lap's pace and
+    tyre wear compared with the field on the same compound in the same session.
+
+    laps holds practice laps. Returns one row per long-run lap with event, driver, team,
+    delta (fraction slower than the field's median) and the run's wear slope.
+    """
+    fastest = laps.groupby("session_id")["lap_time_ms"].transform("min")
+    steady = laps[
+        (laps["track_status"] == GREEN)
+        & laps["pit_in_ms"].isna()
+        & laps["pit_out_ms"].isna()
+        & ~laps["deleted"].fillna(False).astype(bool)
+        & laps["compound"].isin(DRY_COMPOUNDS)
+        & (laps["lap_time_ms"] < LONG_RUN_PACE * fastest)
+    ].copy()
+    run = ["session_id", "driver", "stint"]
+    median = steady.groupby(run)["lap_time_ms"].transform("median")
+    steady = steady[steady["lap_time_ms"] <= LONG_RUN_STEADY * median]
+    steady = steady[steady.groupby(run)["lap_time_ms"].transform("size") >= LONG_RUN_LAPS]
+
+    group = ["session_id", "compound"]
+    field = steady.groupby(group)["lap_time_ms"].transform("median")
+    drivers = steady.groupby(group)["driver"].transform("nunique")
+    steady = steady[drivers >= LONG_RUN_FIELD]
+    steady["delta"] = steady["lap_time_ms"] / field[steady.index] - 1
+
+    def slope(g: pd.DataFrame) -> float:
+        x, y = g["tyre_life_laps"].astype(float), g["lap_time_ms"] / g["lap_time_ms"].median()
+        return float(np.polyfit(x, y, 1)[0]) if x.nunique() > 2 else np.nan
+
+    slopes = steady.groupby(run).apply(slope, include_groups=False).rename("slope")
+    steady = steady.join(slopes, on=run)
+    # Fuel burn makes every run quicker lap by lap; compare with the field to cancel it.
+    steady["deg"] = steady["slope"] - steady.groupby(group)["slope"].transform("median")
+    steady["event"] = steady["session_id"].str.rsplit("-", n=1).str[0]
+    cols = ["event", "session_id", "driver", "team", "compound", "lap_time_ms", "delta"]
+    return steady[[*cols, "slope", "deg"]]
+
+
+def _long_run_features(curated: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Per event: the field's long-run pace, and each team's and driver's against it."""
+    runs = long_runs(_read(curated, "laps", session_type="practice"))
+    field = runs.groupby("event").agg(
+        field_longrun_ms=("lap_time_ms", "median"), field_longrun_slope=("slope", "median")
+    )
+    team = runs.groupby(["event", "team"]).agg(
+        team_longrun_delta=("delta", "median"), team_longrun_deg=("deg", "median")
+    )
+    driver = runs.groupby(["event", "driver"]).agg(
+        driver_longrun_delta=("delta", "median"), driver_longrun_laps=("delta", "size")
+    )
+    return field.reset_index(), team.reset_index(), driver.reset_index()
+
+
+def _with_weather(laps: pd.DataFrame, weather: pd.DataFrame) -> pd.DataFrame:
+    """The latest weather reading at each lap's start."""
+    cols = ["session_time_ms", "track_temp_c", "air_temp_c", "humidity_pct", "rainfall"]
+    parts = []
+    for sid, group in laps.groupby("session_id", sort=False):
+        w = weather.loc[weather["session_id"] == sid, cols].dropna(subset=["session_time_ms"])
+        g = group.sort_values("lap_start_ms")
+        if w.empty or g["lap_start_ms"].isna().all():
+            parts.append(g.assign(**{c: np.nan for c in cols[1:]}))
+            continue
+        merged = pd.merge_asof(
+            g.dropna(subset=["lap_start_ms"]),
+            w.sort_values("session_time_ms"),
+            left_on="lap_start_ms",
+            right_on="session_time_ms",
+            direction="backward",
+        ).drop(columns="session_time_ms")
+        parts.append(merged)
+    return pd.concat(parts, ignore_index=True)
+
+
+def _history(laps: pd.DataFrame) -> pd.DataFrame:
+    """The driver's recent clean laps, using only laps before the current one."""
+    laps = laps.sort_values(["session_id", "driver", "lap_number"]).copy()
+    clean_ratio = laps["ratio"].where(laps["clean"])
+    by_driver = clean_ratio.groupby([laps["session_id"], laps["driver"]])
+    laps["last_ratio"] = by_driver.transform(lambda s: s.shift().ffill())
+    by_stint = clean_ratio.groupby([laps["session_id"], laps["driver"], laps["stint"]])
+    laps["stint_median_ratio"] = by_stint.transform(lambda s: s.shift().expanding().median())
+    last_clean_lap = laps["lap_number"].where(laps["clean"])
+    last_clean_lap = last_clean_lap.groupby([laps["session_id"], laps["driver"]]).transform(
+        lambda s: s.shift().ffill()
+    )
+    laps["laps_since_clean"] = laps["lap_number"] - last_clean_lap
+    return laps
+
+
+def build_laps(curated: str | Path) -> pd.DataFrame:
+    """One row per race lap with features and the target, clean laps marked."""
+    curated = Path(curated)
+    laps = _read(curated, "laps", session_type="race")
+    laps = laps[laps["source"] == "f1"]  # Ergast laps have no tyre or timing detail
+    laps["event"] = laps["session_id"].str.rsplit("-", n=1).str[0]
+    laps["round"] = laps["session_id"].str.split("-").str[1].astype(int)
+
+    laps = laps.merge(_quali_gaps(curated), on=["event", "driver"], how="inner")
+    laps["ratio"] = laps["lap_time_ms"] / laps["reference_ms"]
+
+    all_laps = pd.read_parquet(curated / "laps", columns=["session_id", "compound"])
+    ranks = compound_ranks(pd.concat([all_laps, laps[["session_id", "compound"]]]))
+    laps["compound_rank"] = ranks.iloc[len(all_laps) :].to_numpy()
+
+    total = laps.groupby("session_id")["lap_number"].transform("max")
+    laps["race_fraction"] = laps["lap_number"] / total
+    laps["laps_remaining"] = total - laps["lap_number"]
+
+    field_runs, team_runs, driver_runs = _long_run_features(curated)
+    laps = laps.merge(field_runs, on="event", how="left")
+    laps["field_longrun_ratio"] = laps["field_longrun_ms"] / laps["reference_ms"]
+    laps = laps.merge(team_runs, on=["event", "team"], how="left")
+    laps = laps.merge(driver_runs, on=["event", "driver"], how="left")
+    laps["driver_longrun_laps"] = laps["driver_longrun_laps"].fillna(0)
+
+    grid = _read(curated, "drivers", session_type="race")[["session_id", "driver", "grid_position"]]
+    laps = laps.merge(grid, on=["session_id", "driver"], how="left")
+    laps["grid_position"] = laps["grid_position"].where(laps["grid_position"] > 0, 20)
+
+    layouts = pd.read_parquet(curated / "layouts")
+    events = pd.read_parquet(curated / "event_layouts")[["season", "round", "layout_id"]]
+    track = events.merge(layouts, on="layout_id")[
+        ["season", "round", "length_m", "full_throttle_pct", "braking_zones", "avg_speed_kph"]
+    ]
+    laps = laps.merge(track, on=["season", "round"], how="left")
+
+    weather = _read(curated, "weather", session_type="race")
+    laps = _with_weather(laps, weather)
+    laps["fresh_tyre"] = laps["fresh_tyre"].astype("float")
+    laps["wet_quali"] = laps["wet_quali"].astype("float")
+
+    laps["clean"] = (
+        (laps["track_status"] == GREEN)
+        & laps["pit_in_ms"].isna()
+        & laps["pit_out_ms"].isna()
+        & (laps["lap_number"] > 1)
+        & ~laps["deleted"].fillna(False).astype(bool)
+        & laps["is_accurate"].fillna(False).astype(bool)
+        & laps["compound_rank"].notna()
+        & ~laps["rainfall"].fillna(False).astype(bool)
+        & laps["ratio"].between(0.95, MAX_RATIO)
+    )
+    laps = _history(laps)
+    return laps.sort_values(["season", "round", "driver", "lap_number"]).reset_index(drop=True)
+
+
+def default_model(**params: Any):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    settings = {
+        "max_iter": 400,
+        "learning_rate": 0.05,
+        "max_leaf_nodes": 31,
+        "l2_regularization": 1.0,
+    }
+    settings.update(params)
+    return HistGradientBoostingRegressor(loss="absolute_error", random_state=0, **settings)
+
+
+def races(laps: pd.DataFrame) -> list[tuple[int, int]]:
+    return sorted(set(zip(laps["season"], laps["round"], strict=True)))
+
+
+def walk_forward(
+    laps: pd.DataFrame,
+    features: list[str],
+    test_seasons: Iterable[int],
+    make_model: Callable[[], Any] = default_model,
+    min_train_races: int = 10,
+) -> pd.DataFrame:
+    """Score race by race: train on every earlier race, predict this one's clean laps.
+
+    Returns one row per scored lap with the model's and the baselines' predictions in ms.
+    """
+    clean = laps[laps["clean"]]
+    order = races(clean)
+    test_seasons = set(test_seasons)
+    scored = []
+    for i, (season, rnd) in enumerate(order):
+        if season not in test_seasons or i < min_train_races:
+            continue
+        before = set(order[:i])
+        train = clean[[k in before for k in zip(clean["season"], clean["round"], strict=True)]]
+        test = clean[(clean["season"] == season) & (clean["round"] == rnd)]
+        model = make_model().fit(train[features], train["ratio"])
+        out = test[
+            ["season", "round", "event", "driver", "lap_number", "lap_time_ms", "reference_ms"]
+        ]
+        out = out.assign(
+            model_ms=model.predict(test[features]) * test["reference_ms"],
+            # Baselines to beat: the field's typical pace, and the driver's last clean lap.
+            median_ms=train["ratio"].median() * test["reference_ms"],
+            last_lap_ms=test["last_ratio"].fillna(train["ratio"].median()) * test["reference_ms"],
+            has_history=test["last_ratio"].notna(),
+        )
+        scored.append(out)
+    return pd.concat(scored, ignore_index=True)
+
+
+def score(predictions: pd.DataFrame, by: list[str] | None = None) -> pd.DataFrame:
+    """Mean absolute error in seconds per lap, for the model and each baseline."""
+    errors = pd.DataFrame(
+        {
+            name: (predictions[f"{name}_ms"] - predictions["lap_time_ms"]).abs() / 1000
+            for name in ("model", "median", "last_lap")
+        }
+    )
+    if by:
+        errors[by] = predictions[by]
+        return errors.groupby(by).mean().assign(laps=predictions.groupby(by).size())
+    return errors.mean().to_frame("mae_s").T.assign(laps=len(predictions))
+
+
+def fit(laps: pd.DataFrame, features: list[str], make_model: Callable[[], Any] = default_model):
+    """Train on every clean lap: the model to use for the next race."""
+    clean = laps[laps["clean"]]
+    return make_model().fit(clean[features], clean["ratio"])
+
+
+def stint_curve(model, row: pd.Series, features: list[str], laps: int) -> pd.Series:
+    """Predicted lap times over a stint, from one starting lap: a tyre wear curve."""
+    rows = pd.DataFrame([row[features]] * laps).reset_index(drop=True)
+    rows["tyre_life_laps"] = row["tyre_life_laps"] + np.arange(laps)
+    total = row["lap_number"] + row["laps_remaining"]
+    lap_numbers = row["lap_number"] + np.arange(laps)
+    rows["race_fraction"] = lap_numbers / total
+    rows["laps_remaining"] = total - lap_numbers
+    return pd.Series(model.predict(rows[features]) * row["reference_ms"], index=lap_numbers)

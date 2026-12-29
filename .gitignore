@@ -9,6 +9,9 @@ build/
 # FastF1 cache and session data stay out of the repo
 .fastf1-cache/
 data/
+# Trained models and training output
+models/
+output/
 # Terraform
 .terraform/
 *.tfstate
