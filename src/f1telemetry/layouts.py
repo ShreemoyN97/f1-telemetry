@@ -54,20 +54,18 @@ GAP_M = 60.0
 # Sessions tried in order for an event's measurement: qualifying laps are the cleanest.
 MEASURE_ORDER = ("Q", "SQ", "R", "S", "FP3", "FP2", "FP1")
 
-# Circuits on public roads or temporary tracks, by Ergast circuitId. Maintained by hand:
-# Ergast does not say. Every other circuit is "permanent".
-STREET_CIRCUITS = {
-    "albert_park",
-    "baku",
-    "jeddah",
-    "madring",
-    "marina_bay",
-    "miami",
-    "monaco",
-    "sochi",
-    "vegas",
-    "villeneuve",
-}
+# Circuit types by Ergast circuitId, maintained by hand: Ergast does not say. Street
+# circuits run on public roads between walls; semi-street ones are temporary tracks in a
+# park or around a stadium, with more run-off. Every other circuit is "permanent".
+STREET_CIRCUITS = {"baku", "jeddah", "madring", "marina_bay", "monaco", "vegas"}
+SEMI_STREET_CIRCUITS = {"albert_park", "miami", "sochi", "villeneuve"}
+
+
+def circuit_type(circuit_id: str) -> str:
+    if circuit_id in STREET_CIRCUITS:
+        return "street"
+    return "semi_street" if circuit_id in SEMI_STREET_CIRCUITS else "permanent"
+
 
 ERGAST_RACES = "_ergast_races.json"
 
@@ -104,7 +102,7 @@ def circuits_frame(races: list[dict]) -> pd.DataFrame:
             "country": loc.get("country"),
             "lat": float(loc["lat"]),
             "lon": float(loc["long"]),
-            "circuit_type": "street" if r["circuitId"] in STREET_CIRCUITS else "permanent",
+            "circuit_type": circuit_type(r["circuitId"]),
         }
     return pd.DataFrame(sorted(rows.values(), key=lambda r: r["circuit_id"]))
 

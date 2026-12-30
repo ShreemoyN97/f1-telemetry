@@ -173,4 +173,16 @@ def test_build_layouts_end_to_end(tmp_path):
     assert layouts.loc["bahrain-1", "length_m"] == pytest.approx(1628, abs=5)
     assert layouts.loc["bahrain-2", "full_throttle_pct"] == 100
     assert frames["circuits"]["circuit_type"].tolist() == ["permanent"]
+
     assert (curated / "layout_outlines" / "layout_outlines.parquet").exists()
+
+
+def test_circuit_types():
+    from f1telemetry.layouts import circuit_type
+
+    assert [circuit_type(c) for c in ("monaco", "vegas", "villeneuve", "silverstone")] == [
+        "street",
+        "street",
+        "semi_street",
+        "permanent",
+    ]

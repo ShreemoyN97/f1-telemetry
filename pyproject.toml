@@ -14,7 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # Pull sessions with FastF1 and cache them as Parquet.
-source = ["fastf1>=3.6", "pyarrow>=17", "certifi", "scipy>=1.11"]
+source = ["fastf1>=3.6", "pyarrow>=17", "certifi", "scipy>=1.11", "pdfplumber>=0.11"]
 # Run the replayer and consumer services.
 stream = ["confluent-kafka>=2.6", "psycopg[binary]>=3.2"]
 # Train and score the models.
@@ -32,6 +32,8 @@ f1t-curate = "f1telemetry.apps.curate:main"
 f1t-layouts = "f1telemetry.apps.layouts:main"
 f1t-tags = "f1telemetry.apps.tags:main"
 f1t-pace = "f1telemetry.apps.pace:main"
+f1t-upgrades = "f1telemetry.apps.upgrades:main"
+f1t-specs = "f1telemetry.apps.specs:main"
 f1t-sagemaker = "f1telemetry.apps.sagemaker:main"
 
 [tool.hatch.build.targets.wheel]

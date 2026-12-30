@@ -7,3 +7,5 @@ Short records of why each choice was made, each citing the public documentation 
 | [0001](0001-one-self-contained-repo.md) | One self-contained repo per project, with its own GitHub Actions |
 | [0002](0002-local-kubernetes-first.md) | Kubernetes on a laptop first; AWS only for pieces that cost cents |
 | [0003](0003-data-terms-and-public-api.md) | What may be shared publicly: code and derived analytics, not raw F1 data |
+| [0004](0004-car-data-sources.md) | Car upgrades and design specs from the FIA's documents, F1DB and Wikipedia |
+| [0005](0005-tuned-pace-models.md) | Tuned pace models, no practice stand-in for wet qualifying, training on Fargate |

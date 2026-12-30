@@ -18,8 +18,10 @@ The code is split so it can grow into a reusable package later:
 | `src/f1telemetry/` core | `models`, `replay`, `aggregate`: plain Python, no dependencies |
 | `src/f1telemetry/` adapters | `openf1` (default, standard library only), `source` (FastF1, Parquet), `kafka_io`, `storage` (TimescaleDB) |
 | `src/f1telemetry/apps/` | `f1t-fetch`, `f1t-replayer`, `f1t-consumer` command-line services |
+| `src/f1telemetry/` data and models | `backfill`, `curate`, `layouts`, `tags` (what happened on each lap), `cars` (each car's speed and shape), `upgrades` (the parts each team brings to each race), `specs` (how each car is built), `pace` (the lap-time models) |
 | `helm/f1-telemetry/` | Kafka, TimescaleDB, Grafana, replayer and consumer on Kubernetes |
-| `infra/aws/` | Terraform for the few AWS pieces: private S3 bucket, GitHub OIDC role, budget alert |
+| `infra/aws/` | Terraform for the few AWS pieces: private S3 buckets, GitHub OIDC role, budget alert, and model training on ECS Fargate (SageMaker for GPU work) |
+| `scripts/` | `decision_ladder.py` scores each model change; `seed_check.py` and `experiments.py` measure noise and tune; all run in the cloud |
 | `.github/workflows/` | `ci` (lint, tests, scans), `release` (versioned image), `deploy` (Terraform via OIDC) |
 | `docs/decisions/` | Why each choice was made, with the public docs behind it |
 
@@ -49,7 +51,9 @@ for GitHub OIDC (no stored keys) and a $5 budget alert. See
 This is an unofficial, non-commercial project. It is not associated with Formula 1, the
 FIA or any team. F1, FORMULA 1 and related marks are trademarks of Formula One Licensing
 B.V. Telemetry comes from the free [OpenF1](https://openf1.org) API by default, or from
-[FastF1](https://github.com/theOehrly/Fast-F1); raw data is cached locally or in a private bucket and is never committed to this repository.
+[FastF1](https://github.com/theOehrly/Fast-F1). Car upgrades come from the FIA's
+published documents, and car design facts from [F1DB](https://github.com/f1db/f1db)
+(CC BY 4.0) and Wikipedia (CC BY-SA 4.0); see decision 0004. Raw data is cached locally or in a private bucket and is never committed to this repository.
 
 ## License
 

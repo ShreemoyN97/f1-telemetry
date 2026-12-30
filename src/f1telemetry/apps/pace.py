@@ -22,14 +22,24 @@ import time
 import traceback
 from pathlib import Path
 
-# pace.FEATURE_SETS, named here so the command starts without importing pandas.
-FEATURE_NAMES = [
+# pace.FEATURE_SETS, named here so the command starts without importing pandas: each
+# base set with any of the layers (see pace.layer_names), at most one of _cars and _shape.
+BASE_NAMES = [
     "pre_race",
     "in_race",
     "pre_race_anchored",
     "in_race_anchored",
     "in_race_context",
     "in_race_anchored_context",
+]
+FEATURE_NAMES = [
+    f"{name}{car}{rel}{street}{upg}{spec}"
+    for name in BASE_NAMES
+    for car in ("", "_cars", "_shape")
+    for rel in ("", "_rel")
+    for street in ("", "_street")
+    for upg in ("", "_upg")
+    for spec in ("", "_specs")
 ]
 
 OPT_ML = Path(os.environ.get("SM_OPT_ML", "/opt/ml"))
@@ -39,7 +49,16 @@ DEFAULTS = {
     "output_dir": os.environ.get("SM_OUTPUT_DATA_DIR", str(OPT_ML / "output/data")),
     "hyperparameters": str(OPT_ML / "input/config/hyperparameters.json"),
 }
-MODEL_PARAMS = ("max_iter", "learning_rate", "max_leaf_nodes", "l2_regularization")
+MODEL_PARAMS = (
+    "max_iter",
+    "learning_rate",
+    "max_leaf_nodes",
+    "l2_regularization",
+    "random_state",
+    "min_samples_leaf",  # laps a leaf needs: larger fits less noise between teams
+    "max_features",  # share of features each split may look at
+)
+INT_PARAMS = ("max_iter", "max_leaf_nodes", "random_state", "min_samples_leaf")
 TABLE = "pace_laps.parquet"
 
 
@@ -59,7 +78,13 @@ def _settings(args: argparse.Namespace) -> dict:
 
     SageMaker passes every value as a string, so numbers are converted here.
     """
-    settings: dict = {"features": "in_race", "test_seasons": "", "train_on": "clean"}
+    from f1telemetry.pace import DEFAULT_FEATURES, DEFAULT_TRAIN_ON
+
+    settings: dict = {
+        "features": DEFAULT_FEATURES["in_race"],
+        "test_seasons": "",
+        "train_on": DEFAULT_TRAIN_ON,
+    }
     path = Path(args.hyperparameters)
     if path.exists():
         settings.update(json.loads(path.read_text()))
@@ -70,7 +95,7 @@ def _settings(args: argparse.Namespace) -> dict:
     for key in MODEL_PARAMS:
         if key in settings:
             settings[key] = float(settings[key])
-            if key in ("max_iter", "max_leaf_nodes"):
+            if key in INT_PARAMS:
                 settings[key] = int(settings[key])
     seasons = str(settings["test_seasons"]).replace(" ", "")
     settings["test_seasons"] = [int(s) for s in seasons.split(",") if s]
@@ -167,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--hyperparameters", default=DEFAULTS["hyperparameters"])
     t.add_argument(
         "--features",
-        choices=[*FEATURE_NAMES, *(f"{name}_cars" for name in FEATURE_NAMES)],
+        choices=FEATURE_NAMES,
         help="anchored sets predict pace against the weekend's long runs, not pole",
     )
     t.add_argument("--test-seasons", help="seasons to score race by race, e.g. 2020,2021")
@@ -181,6 +206,9 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--learning-rate", type=float)
     t.add_argument("--max-leaf-nodes", type=int)
     t.add_argument("--l2-regularization", type=float)
+    t.add_argument("--random-state", type=int, help="seed for early stopping's held-back laps")
+    t.add_argument("--min-samples-leaf", type=int)
+    t.add_argument("--max-features", type=float)
 
     args = parser.parse_args(argv)
     if args.command == "build":

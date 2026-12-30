@@ -113,9 +113,10 @@ def test_settings_from_sagemaker_hyperparameters(tmp_path):
 def test_train_writes_model_and_scores(tmp_path):
     data = tmp_path / "pace_laps.parquet"
     laps = _laps()
-    from f1telemetry.pace import IN_RACE
+    from f1telemetry.pace import DEFAULT_FEATURES, FEATURE_SETS
 
-    for col in IN_RACE:
+    # No --features or --train-on: the defaults, the chosen in-race model.
+    for col in FEATURE_SETS[DEFAULT_FEATURES["in_race"]]:
         if col not in laps:
             laps[col] = 0.0
     laps.to_parquet(data)
@@ -200,7 +201,17 @@ def test_the_command_offers_every_feature_set():
     from f1telemetry.apps.pace import FEATURE_NAMES
     from f1telemetry.pace import FEATURE_SETS
 
-    assert sorted([*FEATURE_NAMES, *(f"{n}_cars" for n in FEATURE_NAMES)]) == sorted(FEATURE_SETS)
+    assert sorted(FEATURE_NAMES) == sorted(FEATURE_SETS)
+
+
+def test_layers_add_their_features_in_order():
+    from f1telemetry import cars
+    from f1telemetry.pace import FEATURE_SETS, RELATIVE
+
+    base = FEATURE_SETS["pre_race_anchored"]
+    full = FEATURE_SETS["pre_race_anchored_shape_rel_street"]
+    assert full == [*base, *cars.SHAPE, *RELATIVE, "street_circuit"]
+    assert not set(cars.DELTAS) & set(full)  # shape replaces the car's speed
 
 
 def test_quali_gaps_fall_back_to_laps_when_results_lack_times(tmp_path):
@@ -230,3 +241,17 @@ def test_quali_gaps_fall_back_to_laps_when_results_lack_times(tmp_path):
     gaps = _quali_gaps(tmp_path).set_index("driver")
     assert gaps["reference_ms"].tolist() == [86204, 86204]
     assert gaps.loc["NOR", "driver_quali_gap"] == pytest.approx(86269 / 86204 - 1)
+    # Relative gaps: in units of the weekend's spread, so pole is below average.
+    assert gaps.loc["VER", "team_quali_z"] < 0 < gaps.loc["NOR", "team_quali_z"]
+
+
+def test_models_take_their_familys_tuned_settings():
+    from f1telemetry.pace import FIRST_SETTINGS, TUNED, make_model
+
+    pre = make_model("pre_race_anchored_cars")
+    assert pre.model.get_params()["min_samples_leaf"] == TUNED["pre_race"]["min_samples_leaf"]
+    in_race = make_model("in_race_context")
+    assert in_race.get_params()["max_leaf_nodes"] == TUNED["in_race"]["max_leaf_nodes"]
+    # Given settings win: the ladder's first steps rerun with the settings they had.
+    first = make_model("in_race", **FIRST_SETTINGS)
+    assert first.get_params()["min_samples_leaf"] == FIRST_SETTINGS["min_samples_leaf"]

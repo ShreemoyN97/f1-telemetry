@@ -10,13 +10,20 @@ team with the field that weekend. A team's profile uses only its own cars' laps.
       team_medium_delta       the same in medium corners
       team_fast_delta         the same in fast corners
       team_car_fit            corner deltas weighted by this track's mix of corners
-      *_season                the same deltas averaged over the team's earlier weekends
-                              of the season, a steadier view of the car than one session
+      team_*_shape            the car's shape, not its speed: each delta in units of the
+                              field's spread, less the team's average over all four. A
+                              fast car and a slow car with the same strengths match.
+      team_shape_fit          corner shapes weighted by this track's mix of corners
+      *_season                each delta and shape averaged over the team's earlier
+                              weekends of the season, a steadier view than one session
       track_slow_share, track_medium_share, track_fast_share, track_corners
                               the track's corners by type, from the fastest lap
 
 Qualifying runs before the race, so every column is known at the start of the race.
-Wet qualifying (more than WET_SHARE of laps on wet tyres) gives no profile that weekend.
+Wet qualifying (more than WET_SHARE of laps on wet tyres) says little about a dry car,
+and neither does too little telemetry: such a weekend gets no profile of its own, but
+keeps its season averages. Dry practice standing in for wet qualifying was tried and
+made the models worse (decision record 0005).
 """
 
 from __future__ import annotations
@@ -33,9 +40,12 @@ CORNER_DROP_KPH = 10.0  # a corner is at least this much slower than the straigh
 MATCH_FRACTION = 0.008  # of the lap: where to look for a corner on another driver's lap
 KINDS = ("slow", "medium", "fast")
 QUALIFYING = ("Q", "SQ")  # Q first; SQ only where a weekend has no usable Q
-DELTAS = ["team_top_speed_delta", *[f"team_{k}_delta" for k in KINDS], "team_car_fit"]
+MEASURES = ["top_speed", *KINDS]
+DELTAS = [f"team_{m}_delta" for m in MEASURES] + ["team_car_fit"]
+SHAPES = [f"team_{m}_shape" for m in MEASURES] + ["team_shape_fit"]
 TRACK = [f"track_{k}_share" for k in KINDS] + ["track_corners"]
-FEATURES = DELTAS + [f"{c}_season" for c in DELTAS] + TRACK
+FEATURES = DELTAS + [f"{c}_season" for c in DELTAS] + TRACK  # the car's speed
+SHAPE = SHAPES + [f"{c}_season" for c in SHAPES] + TRACK  # the car's shape
 
 
 def lap_distance(times_ms: np.ndarray, speeds_kph: np.ndarray) -> np.ndarray:
@@ -138,11 +148,26 @@ def session_profile(laps: pd.DataFrame, car: pd.DataFrame) -> pd.DataFrame | Non
     profile["team_car_fit"] = sum(
         profile[f"team_{k}_delta"].fillna(0) * profile[f"track_{k}_share"] for k in KINDS
     )
-    return profile.reset_index()
+    return add_shape(profile).reset_index()
+
+
+def add_shape(profile: pd.DataFrame) -> pd.DataFrame:
+    """The car's shape: each team's deltas in units of the field's spread, less the
+    team's own average of them, so a car quicker everywhere by the same margin has a
+    shape of zero. Needs the team_*_delta and track_*_share columns."""
+    deltas = profile[[f"team_{m}_delta" for m in MEASURES]]
+    z = deltas / deltas.std().replace(0, np.nan)
+    shape = z.sub(z.mean(axis=1), axis=0)
+    for m in MEASURES:
+        profile[f"team_{m}_shape"] = shape[f"team_{m}_delta"]
+    profile["team_shape_fit"] = sum(
+        profile[f"team_{k}_shape"].fillna(0) * profile[f"track_{k}_share"] for k in KINDS
+    )
+    return profile
 
 
 def _sessions(curated: Path, code: str) -> dict[tuple[int, int], Path]:
-    kind = "qualifying" if code == "Q" else "sprint_qualifying"
+    kind = {"Q": "qualifying", "SQ": "sprint_qualifying"}[code]
     found = {}
     for path in (curated / "laps").glob(f"season=*/session_type={kind}/*-{code}.parquet"):
         season, rnd, _ = path.stem.split("-")
@@ -151,10 +176,11 @@ def _sessions(curated: Path, code: str) -> dict[tuple[int, int], Path]:
 
 
 def build_car_profiles(curated: str | Path, seasons: list[int] | None = None) -> pd.DataFrame:
-    """Car profiles for every weekend with a dry qualifying session."""
+    """Car profiles for every weekend, from dry qualifying (Q, else sprint qualifying). A
+    weekend with neither has a row per team with only its season averages."""
     curated = Path(curated)
     by_code = {code: _sessions(curated, code) for code in QUALIFYING}
-    weekends = sorted(set().union(*by_code.values()))
+    weekends = sorted(set().union(*(by_code[c] for c in QUALIFYING)))
     if seasons:
         weekends = [w for w in weekends if w[0] in seasons]
     parts = []
@@ -170,11 +196,22 @@ def build_car_profiles(curated: str | Path, seasons: list[int] | None = None) ->
             if profile is not None:
                 parts.append(profile.assign(season=season, round=rnd, session=code))
                 break
+        else:  # no dry qualifying: the teams, so the season averages still reach the race
+            teams = pd.read_parquet(by_code["Q"].get((season, rnd)) or by_code["SQ"][(season, rnd)])
+            parts.append(
+                pd.DataFrame({"team": teams["team"].dropna().unique()}).assign(
+                    season=season, round=rnd, session=None
+                )
+            )
+    columns = ["season", "round", "team", "session", *dict.fromkeys(FEATURES + SHAPE)]
     if not parts:
-        return pd.DataFrame(columns=["season", "round", "team", "session", *FEATURES])
+        return pd.DataFrame(columns=columns)
     cars = pd.concat(parts, ignore_index=True).sort_values(["season", "round", "team"])
+    for col in DELTAS + SHAPES + TRACK:
+        if col not in cars:
+            cars[col] = np.nan
     # Season to date: the team's average over its earlier weekends this season.
     by_team = cars.groupby(["season", "team"])
-    for col in DELTAS:
+    for col in DELTAS + SHAPES:
         cars[f"{col}_season"] = by_team[col].transform(lambda s: s.shift().expanding().mean())
-    return cars[["season", "round", "team", "session", *FEATURES]].reset_index(drop=True)
+    return cars[columns].reset_index(drop=True)

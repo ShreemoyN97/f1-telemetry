@@ -90,9 +90,8 @@ def test_archive_entries_outside_the_folder_are_refused(tmp_path):
 def test_several_instance_types_become_a_preference_list():
     from f1telemetry.apps.sagemaker import DEFAULT_INSTANCES
 
-    request = training_job(
-        args(instance_type="ml.g6.2xlarge, ml.g5.xlarge"), FakeAws(), "s3://b/features/pace/a/"
-    )
+    two = "ml.g6.2xlarge, ml.g5.xlarge"
+    request = training_job(args(instance_type=two, on_demand=True), FakeAws(), "s3://b/f/a/")
     resources = request["ResourceConfig"]
     assert "InstanceType" not in resources
     assert resources["InstancePreferences"] == [
@@ -100,3 +99,6 @@ def test_several_instance_types_become_a_preference_list():
         {"InstanceType": "ml.g5.xlarge", "InstanceCount": 1},
     ]
     assert len(DEFAULT_INSTANCES.split(",")) <= 5
+    # Spot jobs cannot take a preference list: they use the first type.
+    spot = training_job(args(instance_type=two), FakeAws(), "s3://b/f/a/")["ResourceConfig"]
+    assert spot["InstanceType"] == "ml.g6.2xlarge"

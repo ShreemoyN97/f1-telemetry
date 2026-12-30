@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from f1telemetry import cars
+from f1telemetry import cars, specs, upgrades
 
 # Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
 # uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
@@ -36,6 +36,7 @@ LONG_RUN_PACE = 1.10  # laps slower than 110% of the session's fastest are not p
 LONG_RUN_STEADY = 1.03  # and laps over 103% of the run's median are cool-down or traffic
 LONG_RUN_FIELD = 3  # drivers needed on a compound in a session to compare against
 
+QUALI_GAPS = ["driver_quali_gap", "team_quali_gap", "team_quali_z", "driver_quali_z"]
 PRE_RACE = [
     "compound_rank",  # 0 hardest of the weekend, 2 softest
     "tyre_life_laps",
@@ -101,9 +102,49 @@ CONTEXT = ["gap_ahead_s", "gap_behind_s"]
 FEATURE_SETS |= {
     f"{name}_context": [*FEATURE_SETS[name], *CONTEXT] for name in ("in_race", "in_race_anchored")
 }
-# The car layer (cars.py): each team's straight-line and corner speed against the field
-# in this weekend's qualifying, and the track's mix of slow, medium and fast corners.
-FEATURE_SETS |= {f"{name}_cars": [*cols, *cars.FEATURES] for name, cols in FEATURE_SETS.items()}
+# Optional layers, added to any set above by suffix, in this order:
+#   _cars   the car layer (cars.py): each team's straight-line and corner speed against
+#           the field, and the track's mix of slow, medium and fast corners
+#   _shape  the car layer as shape, not speed: what the car is good at, whatever its pace
+#   _rel    qualifying gaps in units of the weekend's spread between teams and drivers
+#   _street the circuit's type: 0 permanent, 1 semi-street (a park or car park), 2 street
+#   _upg    the parts the team declared new at this race and so far this season (2024 on)
+#   _specs  how the car is built: engine maker, works engine, suspension, gearbox
+RELATIVE = ["team_quali_z", "driver_quali_z"]
+CIRCUIT = ["street_circuit"]
+STREET = {"permanent": 0.0, "semi_street": 1.0, "street": 2.0}
+LAYERS = {
+    "cars": cars.FEATURES,
+    "shape": cars.SHAPE,
+    "rel": RELATIVE,
+    "street": CIRCUIT,
+    "upg": upgrades.FEATURES,
+    "specs": specs.FEATURES,
+}
+
+
+def layer_names(base: list[str]) -> list[str]:
+    """Every feature-set name: each base name with any of the layers, in LAYERS order,
+    at most one of _cars and _shape."""
+    names = []
+    for name in base:
+        for car in ("", "_cars", "_shape"):
+            for rel in ("", "_rel"):
+                for street in ("", "_street"):
+                    for upg in ("", "_upg"):
+                        for spec in ("", "_specs"):
+                            names.append(f"{name}{car}{rel}{street}{upg}{spec}")
+    return names
+
+
+def feature_set(name: str) -> list[str]:
+    for suffix in ("_specs", "_upg", "_street", "_rel", "_shape", "_cars"):
+        if name.endswith(suffix):
+            return [*feature_set(name.removesuffix(suffix)), *LAYERS[suffix[1:]]]
+    return FEATURE_SETS[name]
+
+
+FEATURE_SETS = {name: feature_set(name) for name in layer_names(list(FEATURE_SETS))}
 ANCHORED = {name for name in FEATURE_SETS if "anchored" in name}
 
 
@@ -163,7 +204,16 @@ def _quali_gaps(curated: Path) -> pd.DataFrame:
     d["wet_quali"] = d["event"].map(wet_quali).fillna(False).astype(bool)
     fallback = d["event"].map(practice_best)
     d["reference_ms"] = d["pole_ms"].where(~d["wet_quali"] | fallback.isna(), fallback)
-    cols = ["driver_quali_gap", "team_quali_gap", "wet_quali", "reference_ms"]
+    # Relative gaps: in units of this weekend's spread, since the field has bunched up
+    # (a 1% gap was midfield in 2018 and near the back in 2025).
+    teams = d.drop_duplicates(["event", "team"])
+    team_spread = teams.groupby("event")["team_quali_gap"].agg(["mean", "std"])
+    d = d.join(team_spread, on="event")
+    d["team_quali_z"] = (d["team_quali_gap"] - d["mean"]) / d["std"].replace(0, np.nan)
+    driver_spread = d.groupby("event")["driver_quali_gap"].agg(["mean", "std"])
+    d = d.drop(columns=["mean", "std"]).join(driver_spread, on="event")
+    d["driver_quali_z"] = (d["driver_quali_gap"] - d["mean"]) / d["std"].replace(0, np.nan)
+    cols = [*QUALI_GAPS, "wet_quali", "reference_ms"]
     return d[["event", "driver", *cols]]
 
 
@@ -323,13 +373,28 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
 
     layouts = pd.read_parquet(curated / "layouts")
     events = pd.read_parquet(curated / "event_layouts")[["season", "round", "layout_id"]]
-    track = events.merge(layouts, on="layout_id")[
-        ["season", "round", "length_m", "full_throttle_pct", "braking_zones", "avg_speed_kph"]
-    ]
-    laps = laps.merge(track, on=["season", "round"], how="left")
+    circuits = pd.read_parquet(curated / "circuits")[["circuit_id", "circuit_type"]]
+    track = events.merge(layouts, on="layout_id").merge(circuits, on="circuit_id", how="left")
+    track["street_circuit"] = track["circuit_type"].map(STREET)
+    cols = ["length_m", "full_throttle_pct", "braking_zones", "avg_speed_kph", "street_circuit"]
+    laps = laps.merge(track[["season", "round", *cols]], on=["season", "round"], how="left")
 
     profiles = cars.build_car_profiles(curated).drop(columns="session")
     laps = laps.merge(profiles, on=["season", "round", "team"], how="left")
+
+    declared = curated / "upgrades" / "upgrades.parquet"
+    parts = pd.read_parquet(declared) if declared.exists() else pd.DataFrame(columns=["season"])
+    weekends = laps[["season", "round", "team"]].drop_duplicates()
+    if len(parts):
+        brought = upgrades.upgrade_features(parts.dropna(subset=["team"]), weekends)
+        laps = laps.merge(brought, on=["season", "round", "team"], how="left")
+    built = curated / "car_specs" / "car_specs.parquet"
+    if built.exists():
+        car_specs = pd.read_parquet(built)[["season", "team", *specs.FEATURES]]
+        laps = laps.merge(car_specs, on=["season", "team"], how="left")
+    for col in [*upgrades.FEATURES, *specs.FEATURES]:
+        if col not in laps:
+            laps[col] = np.nan
 
     weather = _read(curated, "weather", session_type="race")
     laps = _with_weather(laps, weather)
@@ -365,9 +430,11 @@ def default_model(**params: Any):
         "learning_rate": 0.05,
         "max_leaf_nodes": 31,
         "l2_regularization": 1.0,
+        # Early stopping holds back a random tenth of the laps; the seed picks which.
+        "random_state": 0,
     }
     settings.update(params)
-    return HistGradientBoostingRegressor(loss="absolute_error", random_state=0, **settings)
+    return HistGradientBoostingRegressor(loss="absolute_error", **settings)
 
 
 class Anchored:
@@ -398,8 +465,40 @@ def _trainable(X: pd.DataFrame) -> pd.DataFrame:
     return X.assign(**{c: 0.0 for c in empty}) if empty else X
 
 
+# The chosen models (decision record 0005): each tuned against over-fitting on 2022-23,
+# then checked on every period with three seeds.
+DEFAULT_FEATURES = {
+    "pre_race": "pre_race_anchored_cars",
+    "in_race": "in_race_context_shape_rel_street_upg",
+}
+DEFAULT_TRAIN_ON = "clean_racing"
+TUNED = {
+    # Few rows a weekend and many weak team columns: big leaves, a strong penalty, and
+    # half the columns per split keep the trees from fitting noise between teams.
+    "pre_race": {
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 1000,
+        "l2_regularization": 10.0,
+        "max_features": 0.5,
+    },
+    "in_race": {"max_leaf_nodes": 15, "min_samples_leaf": 200, "l2_regularization": 1.0},
+}
+# What every model used before tuning: the decisions ladder's steps 1 to 9 ran with it.
+FIRST_SETTINGS = {
+    "max_leaf_nodes": 31,
+    "min_samples_leaf": 20,
+    "l2_regularization": 1.0,
+    "max_features": 1.0,
+}
+
+
+def family(feature_set: str) -> str:
+    return "pre_race" if feature_set.startswith("pre_race") else "in_race"
+
+
 def make_model(feature_set: str, **params: Any) -> Any:
-    model = default_model(**params)
+    """The model for a feature set: its family's tuned settings, then any given here."""
+    model = default_model(**{**TUNED[family(feature_set)], **params})
     return Anchored(model) if feature_set in ANCHORED else model
 
 

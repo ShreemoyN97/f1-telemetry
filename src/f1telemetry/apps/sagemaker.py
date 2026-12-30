@@ -24,6 +24,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from f1telemetry.apps.pace import FEATURE_NAMES, MODEL_PARAMS  # standard library only
+
 TABLE = "pace_laps.parquet"
 REPO = "f1-telemetry-train"
 ROLE = "f1-telemetry-sagemaker"
@@ -32,7 +34,9 @@ DONE = {"Completed", "Failed", "Stopped"}
 # The training types this account has quota for, best value first. The model trains on
 # CPU, so more vCPUs per dollar wins: g6.2xlarge gives 8 for $1.22 an hour on demand in
 # us-east-1, against 4 for $1.41 on g5.xlarge. The GPU sits idle for now.
-DEFAULT_INSTANCES = "ml.g6.2xlarge,ml.g6.xlarge,ml.g5.2xlarge,ml.g5.xlarge"
+# The account allows one spot instance of each type and four in all, so four jobs at
+# once each take a different type from this list.
+DEFAULT_INSTANCES = "ml.g6.2xlarge,ml.g5.2xlarge,ml.g5.4xlarge,ml.g5.xlarge"
 
 
 class Aws:
@@ -75,23 +79,34 @@ def upload_table(aws: Aws, table: Path) -> str:
 
 
 def job_name(features: str, now: datetime | None = None) -> str:
-    """f1t-pace-<feature set>-<UTC time>: within SageMaker's 63 characters, f1t-* for IAM."""
+    """f1t-pace-<feature set>-<UTC time>: within SageMaker's 63 characters, f1t-* for IAM.
+    A long feature set is cut, never the time, so two jobs never share a name."""
     now = now or datetime.now(UTC)
-    return f"f1t-pace-{features.replace('_', '-')}-{now:%Y%m%d-%H%M%S}"[:63]
+    stamp = f"{now:%Y%m%d-%H%M%S}"
+    head = f"f1t-pace-{features.replace('_', '-')}"[: 63 - len(stamp) - 1].rstrip("-")
+    return f"{head}-{stamp}"
+
+
+def hyperparameters(args: argparse.Namespace) -> dict[str, str]:
+    """The run's settings as strings, as SageMaker passes them (and Fargate tasks too)."""
+    values = {"features": args.features, "test_seasons": args.test_seasons or ""}
+    if getattr(args, "train_on", None):
+        values["train_on"] = args.train_on
+    for key in MODEL_PARAMS:
+        value = getattr(args, key, None)
+        if value is not None:
+            values[key] = str(value)
+    return values
 
 
 def training_job(args: argparse.Namespace, aws: Aws, data_uri: str) -> dict:
-    """The CreateTrainingJob request. Hyperparameters go as strings, as SageMaker needs."""
-    hyperparameters = {"features": args.features, "test_seasons": args.test_seasons or ""}
-    for key in ("max_iter", "learning_rate", "max_leaf_nodes", "l2_regularization"):
-        value = getattr(args, key)
-        if value is not None:
-            hyperparameters[key] = str(value)
+    """The CreateTrainingJob request."""
+    settings = hyperparameters(args)
     stopping = {"MaxRuntimeInSeconds": args.max_minutes * 60}
     if not args.on_demand:
         stopping["MaxWaitTimeInSeconds"] = args.max_minutes * 60 * 2
     return {
-        "TrainingJobName": job_name(args.features),
+        "TrainingJobName": getattr(args, "job_name", None) or job_name(args.features),
         "AlgorithmSpecification": {
             "TrainingImage": f"{aws.repository}:{args.image_tag}",
             "TrainingInputMode": "File",
@@ -99,7 +114,7 @@ def training_job(args: argparse.Namespace, aws: Aws, data_uri: str) -> dict:
             "MetricDefinitions": [{"Name": m, "Regex": f"^{m}=([0-9.]+)"} for m in METRICS],
         },
         "RoleArn": aws.role_arn,
-        "HyperParameters": hyperparameters,
+        "HyperParameters": settings,
         "InputDataConfig": [
             {
                 "ChannelName": "train",
@@ -113,23 +128,24 @@ def training_job(args: argparse.Namespace, aws: Aws, data_uri: str) -> dict:
             }
         ],
         "OutputDataConfig": {"S3OutputPath": f"s3://{aws.bucket}/jobs/"},
-        "ResourceConfig": _resources(args.instance_type),
+        "ResourceConfig": _resources(args.instance_type, spot=not args.on_demand),
         "StoppingCondition": stopping,
         "EnableManagedSpotTraining": not args.on_demand,
         "Tags": [{"Key": "project", "Value": "f1-telemetry"}],
     }
 
 
-def _resources(instance_types: str) -> dict:
+def _resources(instance_types: str, spot: bool = False) -> dict:
     """One instance of the first type in the comma-separated list that has capacity.
 
-    With more than one type, SageMaker tries them in order (an instance preference
-    list), so a job doesn't sit waiting for one type while another is free.
+    With more than one type on demand, SageMaker tries them in order (an instance
+    preference list), so a job doesn't sit waiting for one type while another is free.
+    Spot jobs cannot take a preference list, so they use the first type.
     """
     types = [t.strip() for t in instance_types.split(",") if t.strip()]
     if not 1 <= len(types) <= 5:
         raise ValueError("give one to five instance types")
-    if len(types) == 1:
+    if len(types) == 1 or spot:
         return {"InstanceType": types[0], "InstanceCount": 1, "VolumeSizeInGB": 10}
     return {
         "InstancePreferences": [{"InstanceType": t, "InstanceCount": 1} for t in types],
@@ -222,10 +238,10 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--image-tag", required=True, help="tag pushed by make train-push")
     t.add_argument("--data", default=f"data/features/{TABLE}")
     t.add_argument(
-        "--features",
-        default="in_race",
-        choices=["pre_race", "in_race", "pre_race_anchored", "in_race_anchored"],
+        "--features", default="in_race_context_shape_rel_street_upg", choices=FEATURE_NAMES
     )
+    t.add_argument("--train-on", choices=["clean", "clean_racing"])
+    t.add_argument("--job-name", help="default: f1t-pace-<feature set>-<UTC time>")
     t.add_argument("--test-seasons", help="seasons to score race by race, e.g. 2022,2023")
     t.add_argument(
         "--instance-type",
@@ -239,6 +255,9 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--learning-rate", type=float)
     t.add_argument("--max-leaf-nodes", type=int)
     t.add_argument("--l2-regularization", type=float)
+    t.add_argument("--random-state", type=int)
+    t.add_argument("--min-samples-leaf", type=int)
+    t.add_argument("--max-features", type=float)
 
     w = sub.add_parser("wait", help="follow a job until it ends")
     w.add_argument("job")
