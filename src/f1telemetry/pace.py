@@ -58,14 +58,30 @@ PRE_RACE = [
     "driver_longrun_delta",
     "team_longrun_deg",  # extra time lost per lap of tyre age, as a fraction of lap time
     "driver_longrun_laps",
+    # The sprint on sprint weekends: a long run on lighter fuel, the day before the race.
+    "field_sprint_ratio",
+    "field_sprint_slope",
+    "team_sprint_delta",
+    "driver_sprint_delta",
+    "ground_effect",  # 1 from 2022, when new rules brought ground-effect cars
 ]
+GROUND_EFFECT_FROM = 2022
 IN_RACE = PRE_RACE + [
     "position",
     "last_ratio",  # the driver's last clean lap this race
     "stint_median_ratio",  # median of the driver's clean laps so far this stint
     "laps_since_clean",
 ]
-FEATURE_SETS = {"pre_race": PRE_RACE, "in_race": IN_RACE}
+# Anchored models predict each lap relative to the weekend's own long-run pace, not pole:
+# most of a pre-race miss is the whole race running quicker or slower than expected.
+ANCHOR_FALLBACK = 1.07  # typical race pace against pole, for a weekend with no long runs
+FEATURE_SETS = {
+    "pre_race": PRE_RACE,
+    "in_race": IN_RACE,
+    "pre_race_anchored": [*PRE_RACE, "anchor"],
+    "in_race_anchored": [*IN_RACE, "anchor"],
+}
+ANCHORED = {"pre_race_anchored", "in_race_anchored"}
 
 
 def _read(curated: Path, table: str, **filters: Any) -> pd.DataFrame:
@@ -158,6 +174,22 @@ def long_runs(laps: pd.DataFrame) -> pd.DataFrame:
     return steady[[*cols, "slope", "deg"]]
 
 
+def _sprint_features(curated: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Per sprint weekend: the field's sprint pace, and each team's and driver's against it."""
+    path = curated / "laps"
+    sprints = [p for p in path.glob("season=*/session_type=sprint/*.parquet")]
+    if not sprints:
+        empty = pd.DataFrame(columns=["event"])
+        return empty, empty.assign(team=[]), empty.assign(driver=[])
+    runs = long_runs(_read(curated, "laps", session_type="sprint"))
+    field = runs.groupby("event").agg(
+        field_sprint_ms=("lap_time_ms", "median"), field_sprint_slope=("slope", "median")
+    )
+    team = runs.groupby(["event", "team"]).agg(team_sprint_delta=("delta", "median"))
+    driver = runs.groupby(["event", "driver"]).agg(driver_sprint_delta=("delta", "median"))
+    return field.reset_index(), team.reset_index(), driver.reset_index()
+
+
 def _long_run_features(curated: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Per event: the field's long-run pace, and each team's and driver's against it."""
     runs = long_runs(_read(curated, "laps", session_type="practice"))
@@ -236,6 +268,20 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     laps = laps.merge(driver_runs, on=["event", "driver"], how="left")
     laps["driver_longrun_laps"] = laps["driver_longrun_laps"].fillna(0)
 
+    field_sprint, team_sprint, driver_sprint = _sprint_features(curated)
+    laps = laps.merge(field_sprint, on="event", how="left")
+    laps["field_sprint_ratio"] = laps.get("field_sprint_ms", np.nan) / laps["reference_ms"]
+    laps = laps.merge(team_sprint, on=["event", "team"], how="left")
+    laps = laps.merge(driver_sprint, on=["event", "driver"], how="left")
+    for col in ("field_sprint_slope", "team_sprint_delta", "driver_sprint_delta"):
+        if col not in laps:
+            laps[col] = np.nan
+    # The race's expected pace from this weekend's long runs: practice, else the sprint.
+    laps["anchor"] = (
+        laps["field_longrun_ratio"].fillna(laps["field_sprint_ratio"]).fillna(ANCHOR_FALLBACK)
+    )
+    laps["ground_effect"] = (laps["season"].astype(int) >= GROUND_EFFECT_FROM).astype(float)
+
     grid = _read(curated, "drivers", session_type="race")[["session_id", "driver", "grid_position"]]
     laps = laps.merge(grid, on=["session_id", "driver"], how="left")
     laps["grid_position"] = laps["grid_position"].where(laps["grid_position"] > 0, 20)
@@ -280,6 +326,39 @@ def default_model(**params: Any):
     return HistGradientBoostingRegressor(loss="absolute_error", random_state=0, **settings)
 
 
+class Anchored:
+    """Wraps a model to learn each lap's pace relative to the row's "anchor" column.
+
+    fit divides the target by the anchor and predict multiplies it back, so the model
+    learns how far the race runs from the weekend's long-run pace, not the pace itself.
+    """
+
+    def __init__(self, model: Any):
+        self.model = model
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> Anchored:
+        self.model.fit(X, y / X["anchor"])
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.model.predict(X) * X["anchor"].to_numpy()
+
+
+def _trainable(X: pd.DataFrame) -> pd.DataFrame:
+    """X with any all-missing column set to 0, which scikit-learn cannot bin.
+
+    A feature not measured yet, like sprint pace before the first sprint in 2021, then
+    carries no information instead of stopping training.
+    """
+    empty = [c for c in X.columns if X[c].isna().all()]
+    return X.assign(**{c: 0.0 for c in empty}) if empty else X
+
+
+def make_model(feature_set: str, **params: Any) -> Any:
+    model = default_model(**params)
+    return Anchored(model) if feature_set in ANCHORED else model
+
+
 def races(laps: pd.DataFrame) -> list[tuple[int, int]]:
     return sorted(set(zip(laps["season"], laps["round"], strict=True)))
 
@@ -305,7 +384,7 @@ def walk_forward(
         before = set(order[:i])
         train = clean[[k in before for k in zip(clean["season"], clean["round"], strict=True)]]
         test = clean[(clean["season"] == season) & (clean["round"] == rnd)]
-        model = make_model().fit(train[features], train["ratio"])
+        model = make_model().fit(_trainable(train[features]), train["ratio"])
         out = test[
             ["season", "round", "event", "driver", "lap_number", "lap_time_ms", "reference_ms"]
         ]
@@ -337,7 +416,7 @@ def score(predictions: pd.DataFrame, by: list[str] | None = None) -> pd.DataFram
 def fit(laps: pd.DataFrame, features: list[str], make_model: Callable[[], Any] = default_model):
     """Train on every clean lap: the model to use for the next race."""
     clean = laps[laps["clean"]]
-    return make_model().fit(clean[features], clean["ratio"])
+    return make_model().fit(_trainable(clean[features]), clean["ratio"])
 
 
 def stint_curve(model, row: pd.Series, features: list[str], laps: int) -> pd.Series:

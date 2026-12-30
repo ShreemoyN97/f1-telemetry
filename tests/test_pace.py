@@ -133,3 +133,29 @@ def test_long_runs_keep_steady_runs_and_compare_with_the_field():
     delta = runs.groupby("team")["delta"].median()
     assert delta["A"] < 0 < delta["B"] and abs(delta["C"]) < 1e-3
     assert runs["deg"].abs().max() < 1e-5  # the same wear for all, so ~none against the field
+
+
+def test_anchored_model_learns_pace_against_the_anchor():
+    from f1telemetry.pace import Anchored
+
+    class Mean:
+        def fit(self, X, y):
+            self.y = float(y.mean())
+            return self
+
+        def predict(self, X):
+            return [self.y] * len(X)
+
+    X = pd.DataFrame({"anchor": [1.05, 1.05, 1.10, 1.10]})
+    y = X["anchor"] * 1.01  # every race 1% slower than its long runs
+    model = Anchored(Mean()).fit(X, y)
+    assert model.model.y == pytest.approx(1.01)
+    assert model.predict(pd.DataFrame({"anchor": [1.08]})) == pytest.approx([1.08 * 1.01])
+
+
+def test_a_feature_not_measured_yet_does_not_stop_training():
+    from f1telemetry.pace import _trainable, default_model
+
+    X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0] * 5, "sprint": [float("nan")] * 20})
+    model = default_model(max_iter=5).fit(_trainable(X), X["a"] * 0.1)
+    assert len(model.predict(X)) == 20

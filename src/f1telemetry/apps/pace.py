@@ -71,7 +71,7 @@ def train(args: argparse.Namespace) -> None:
     import joblib
     import pandas as pd
 
-    from f1telemetry.pace import FEATURE_SETS, default_model, fit, races, score, walk_forward
+    from f1telemetry.pace import FEATURE_SETS, fit, make_model, races, score, walk_forward
 
     settings = _settings(args)
     features = FEATURE_SETS[settings["features"]]
@@ -88,7 +88,10 @@ def train(args: argparse.Namespace) -> None:
     if settings["test_seasons"]:
         started = time.monotonic()
         predictions = walk_forward(
-            laps, features, settings["test_seasons"], lambda: default_model(**params)
+            laps,
+            features,
+            settings["test_seasons"],
+            lambda: make_model(settings["features"], **params),
         )
         by_race = score(predictions, ["season", "round", "event"])
         by_race.to_csv(output_dir / "scores_by_race.csv")
@@ -102,13 +105,18 @@ def train(args: argparse.Namespace) -> None:
             print(f"{name}={value}")
         print(f"walk-forward took {time.monotonic() - started:.0f} s")
 
-    model = fit(laps, features, lambda: default_model(**params))
+    model = fit(laps, features, lambda: make_model(settings["features"], **params))
     joblib.dump(model, model_dir / "model.joblib")
     clean = laps[laps["clean"]]
     trained_on = races(clean)
     meta = {
         "model": "race_pace",
-        "target": "lap_time_ms / reference_ms",
+        "target": "lap_time_ms / reference_ms"
+        + (
+            " / anchor (weekend long-run pace)"
+            if settings["features"].endswith("_anchored")
+            else ""
+        ),
         "features": features,
         "feature_set": settings["features"],
         "params": params,
@@ -135,7 +143,11 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--model-dir", default=DEFAULTS["model_dir"])
     t.add_argument("--output-dir", default=DEFAULTS["output_dir"])
     t.add_argument("--hyperparameters", default=DEFAULTS["hyperparameters"])
-    t.add_argument("--features", choices=["pre_race", "in_race"])
+    t.add_argument(
+        "--features",
+        choices=["pre_race", "in_race", "pre_race_anchored", "in_race_anchored"],
+        help="anchored sets predict pace against the weekend's long runs, not pole",
+    )
     t.add_argument("--test-seasons", help="seasons to score race by race, e.g. 2020,2021")
     t.add_argument("--max-iter", type=int)
     t.add_argument("--learning-rate", type=float)
