@@ -20,6 +20,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from f1telemetry import cars
+
 # Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
 # uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
 # the softest of that weekend.
@@ -74,6 +76,10 @@ IN_RACE = PRE_RACE + [
 ]
 # Anchored models predict each lap relative to the weekend's own long-run pace, not pole:
 # most of a pre-race miss is the whole race running quicker or slower than expected.
+TAG_KEY = ["session_id", "driver_number", "lap_number"]
+# Tags kept on each lap: the gaps for CONTEXT, and clear_racing to choose training laps.
+TAGS = ["gap_ahead_s", "gap_behind_s", "traffic", "restart_lap", "blue_flag", "clear_racing"]
+TRAIN_ON = ("clean", "clean_racing")  # which laps to learn from; scoring is always on clean
 ANCHOR_FALLBACK = 1.07  # typical race pace against pole, for a weekend with no long runs
 FEATURE_SETS = {
     "pre_race": PRE_RACE,
@@ -81,7 +87,16 @@ FEATURE_SETS = {
     "pre_race_anchored": [*PRE_RACE, "anchor"],
     "in_race_anchored": [*IN_RACE, "anchor"],
 }
-ANCHORED = {"pre_race_anchored", "in_race_anchored"}
+# The context layer (tags.py), as known at the start of the lap: the gaps on track to
+# the cars just ahead and behind. Only for in-race models, since gaps come from the race.
+CONTEXT = ["gap_ahead_s", "gap_behind_s"]
+FEATURE_SETS |= {
+    f"{name}_context": [*FEATURE_SETS[name], *CONTEXT] for name in ("in_race", "in_race_anchored")
+}
+# The car layer (cars.py): each team's straight-line and corner speed against the field
+# in this weekend's qualifying, and the track's mix of slow, medium and fast corners.
+FEATURE_SETS |= {f"{name}_cars": [*cols, *cars.FEATURES] for name, cols in FEATURE_SETS.items()}
+ANCHORED = {name for name in FEATURE_SETS if "anchored" in name}
 
 
 def _read(curated: Path, table: str, **filters: Any) -> pd.DataFrame:
@@ -160,6 +175,9 @@ def long_runs(laps: pd.DataFrame) -> pd.DataFrame:
     drivers = steady.groupby(group)["driver"].transform("nunique")
     steady = steady[drivers >= LONG_RUN_FIELD]
     steady["delta"] = steady["lap_time_ms"] / field[steady.index] - 1
+    cols = ["event", "session_id", "driver", "team", "compound", "lap_time_ms", "delta"]
+    if steady.empty:  # a session with no long runs, such as a wet one
+        return pd.DataFrame(columns=[*cols, "slope", "deg"])
 
     def slope(g: pd.DataFrame) -> float:
         x, y = g["tyre_life_laps"].astype(float), g["lap_time_ms"] / g["lap_time_ms"].median()
@@ -170,7 +188,6 @@ def long_runs(laps: pd.DataFrame) -> pd.DataFrame:
     # Fuel burn makes every run quicker lap by lap; compare with the field to cancel it.
     steady["deg"] = steady["slope"] - steady.groupby(group)["slope"].transform("median")
     steady["event"] = steady["session_id"].str.rsplit("-", n=1).str[0]
-    cols = ["event", "session_id", "driver", "team", "compound", "lap_time_ms", "delta"]
     return steady[[*cols, "slope", "deg"]]
 
 
@@ -293,11 +310,17 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     ]
     laps = laps.merge(track, on=["season", "round"], how="left")
 
+    profiles = cars.build_car_profiles(curated).drop(columns="session")
+    laps = laps.merge(profiles, on=["season", "round", "team"], how="left")
+
     weather = _read(curated, "weather", session_type="race")
     laps = _with_weather(laps, weather)
     laps["fresh_tyre"] = laps["fresh_tyre"].astype("float")
     laps["wet_quali"] = laps["wet_quali"].astype("float")
 
+    tags = _read(curated, "lap_tags", session_type="race")[[*TAG_KEY, *TAGS]]
+    laps = laps.merge(tags, on=TAG_KEY, how="left")
+    laps["clear_racing"] = laps["clear_racing"].astype("boolean").fillna(False).astype(bool)
     laps["clean"] = (
         (laps["track_status"] == GREEN)
         & laps["pit_in_ms"].isna()
@@ -309,6 +332,9 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
         & ~laps["rainfall"].fillna(False).astype(bool)
         & laps["ratio"].between(0.95, MAX_RATIO)
     )
+    # Clean laps that also show the car's own pace: not a restart, not stuck in traffic,
+    # not lapping or being lapped (tags.clear_racing).
+    laps["clean_racing"] = laps["clean"] & laps["clear_racing"]
     laps = _history(laps)
     return laps.sort_values(["season", "round", "driver", "lap_number"]).reset_index(drop=True)
 
@@ -369,12 +395,16 @@ def walk_forward(
     test_seasons: Iterable[int],
     make_model: Callable[[], Any] = default_model,
     min_train_races: int = 10,
+    train_on: str = "clean",
 ) -> pd.DataFrame:
     """Score race by race: train on every earlier race, predict this one's clean laps.
 
-    Returns one row per scored lap with the model's and the baselines' predictions in ms.
+    train_on picks the laps to learn from (TRAIN_ON); every choice is scored on the same
+    clean laps, so scores compare. Returns one row per scored lap with the model's and
+    the baselines' predictions in ms.
     """
     clean = laps[laps["clean"]]
+    learn = laps[laps[train_on]]
     order = races(clean)
     test_seasons = set(test_seasons)
     scored = []
@@ -382,7 +412,7 @@ def walk_forward(
         if season not in test_seasons or i < min_train_races:
             continue
         before = set(order[:i])
-        train = clean[[k in before for k in zip(clean["season"], clean["round"], strict=True)]]
+        train = learn[[k in before for k in zip(learn["season"], learn["round"], strict=True)]]
         test = clean[(clean["season"] == season) & (clean["round"] == rnd)]
         model = make_model().fit(_trainable(train[features]), train["ratio"])
         out = test[
@@ -413,10 +443,15 @@ def score(predictions: pd.DataFrame, by: list[str] | None = None) -> pd.DataFram
     return errors.mean().to_frame("mae_s").T.assign(laps=len(predictions))
 
 
-def fit(laps: pd.DataFrame, features: list[str], make_model: Callable[[], Any] = default_model):
-    """Train on every clean lap: the model to use for the next race."""
-    clean = laps[laps["clean"]]
-    return make_model().fit(_trainable(clean[features]), clean["ratio"])
+def fit(
+    laps: pd.DataFrame,
+    features: list[str],
+    make_model: Callable[[], Any] = default_model,
+    train_on: str = "clean",
+):
+    """Train on every lap marked train_on: the model to use for the next race."""
+    learn = laps[laps[train_on]]
+    return make_model().fit(_trainable(learn[features]), learn["ratio"])
 
 
 def stint_curve(model, row: pd.Series, features: list[str], laps: int) -> pd.Series:

@@ -22,6 +22,16 @@ import time
 import traceback
 from pathlib import Path
 
+# pace.FEATURE_SETS, named here so the command starts without importing pandas.
+FEATURE_NAMES = [
+    "pre_race",
+    "in_race",
+    "pre_race_anchored",
+    "in_race_anchored",
+    "in_race_context",
+    "in_race_anchored_context",
+]
+
 OPT_ML = Path(os.environ.get("SM_OPT_ML", "/opt/ml"))
 DEFAULTS = {
     "data": os.environ.get("SM_CHANNEL_TRAIN", str(OPT_ML / "input/data/train")),
@@ -49,11 +59,11 @@ def _settings(args: argparse.Namespace) -> dict:
 
     SageMaker passes every value as a string, so numbers are converted here.
     """
-    settings: dict = {"features": "in_race", "test_seasons": ""}
+    settings: dict = {"features": "in_race", "test_seasons": "", "train_on": "clean"}
     path = Path(args.hyperparameters)
     if path.exists():
         settings.update(json.loads(path.read_text()))
-    for key in ("features", "test_seasons", *MODEL_PARAMS):
+    for key in ("features", "test_seasons", "train_on", *MODEL_PARAMS):
         value = getattr(args, key, None)
         if value is not None:
             settings[key] = value
@@ -92,6 +102,7 @@ def train(args: argparse.Namespace) -> None:
             features,
             settings["test_seasons"],
             lambda: make_model(settings["features"], **params),
+            train_on=settings["train_on"],
         )
         by_race = score(predictions, ["season", "round", "event"])
         by_race.to_csv(output_dir / "scores_by_race.csv")
@@ -105,20 +116,22 @@ def train(args: argparse.Namespace) -> None:
             print(f"{name}={value}")
         print(f"walk-forward took {time.monotonic() - started:.0f} s")
 
-    model = fit(laps, features, lambda: make_model(settings["features"], **params))
+    model = fit(
+        laps,
+        features,
+        lambda: make_model(settings["features"], **params),
+        train_on=settings["train_on"],
+    )
     joblib.dump(model, model_dir / "model.joblib")
-    clean = laps[laps["clean"]]
+    clean = laps[laps[settings["train_on"]]]
     trained_on = races(clean)
     meta = {
         "model": "race_pace",
         "target": "lap_time_ms / reference_ms"
-        + (
-            " / anchor (weekend long-run pace)"
-            if settings["features"].endswith("_anchored")
-            else ""
-        ),
+        + (" / anchor (weekend long-run pace)" if "anchored" in settings["features"] else ""),
         "features": features,
         "feature_set": settings["features"],
+        "train_on": settings["train_on"],
         "params": params,
         "trained_on": {"races": len(trained_on), "first": trained_on[0], "last": trained_on[-1]},
         "laps": len(clean),
@@ -145,10 +158,16 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--hyperparameters", default=DEFAULTS["hyperparameters"])
     t.add_argument(
         "--features",
-        choices=["pre_race", "in_race", "pre_race_anchored", "in_race_anchored"],
+        choices=[*FEATURE_NAMES, *(f"{name}_cars" for name in FEATURE_NAMES)],
         help="anchored sets predict pace against the weekend's long runs, not pole",
     )
     t.add_argument("--test-seasons", help="seasons to score race by race, e.g. 2020,2021")
+    t.add_argument(
+        "--train-on",
+        choices=["clean", "clean_racing"],
+        help="laps to learn from: every clean lap, or only clean laps in clear air "
+        "(no restarts, traffic or lapping); scoring is on clean laps either way",
+    )
     t.add_argument("--max-iter", type=int)
     t.add_argument("--learning-rate", type=float)
     t.add_argument("--max-leaf-nodes", type=int)

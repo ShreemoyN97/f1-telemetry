@@ -159,3 +159,11 @@ def test_a_feature_not_measured_yet_does_not_stop_training():
     X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0] * 5, "sprint": [float("nan")] * 20})
     model = default_model(max_iter=5).fit(_trainable(X), X["a"] * 0.1)
     assert len(model.predict(X)) == 20
+
+
+def test_the_command_offers_every_feature_set():
+    pytest.importorskip("pandas")
+    from f1telemetry.apps.pace import FEATURE_NAMES
+    from f1telemetry.pace import FEATURE_SETS
+
+    assert sorted([*FEATURE_NAMES, *(f"{n}_cars" for n in FEATURE_NAMES)]) == sorted(FEATURE_SETS)
