@@ -29,6 +29,10 @@ REPO = "f1-telemetry-train"
 ROLE = "f1-telemetry-sagemaker"
 METRICS = ("model_mae_s", "median_mae_s", "last_lap_mae_s", "scored_laps")
 DONE = {"Completed", "Failed", "Stopped"}
+# The training types this account has quota for, best value first. The model trains on
+# CPU, so more vCPUs per dollar wins: g6.2xlarge gives 8 for $1.22 an hour on demand in
+# us-east-1, against 4 for $1.41 on g5.xlarge. The GPU sits idle for now.
+DEFAULT_INSTANCES = "ml.g6.2xlarge,ml.g6.xlarge,ml.g5.2xlarge,ml.g5.xlarge"
 
 
 class Aws:
@@ -109,14 +113,27 @@ def training_job(args: argparse.Namespace, aws: Aws, data_uri: str) -> dict:
             }
         ],
         "OutputDataConfig": {"S3OutputPath": f"s3://{aws.bucket}/jobs/"},
-        "ResourceConfig": {
-            "InstanceType": args.instance_type,
-            "InstanceCount": 1,
-            "VolumeSizeInGB": 10,
-        },
+        "ResourceConfig": _resources(args.instance_type),
         "StoppingCondition": stopping,
         "EnableManagedSpotTraining": not args.on_demand,
         "Tags": [{"Key": "project", "Value": "f1-telemetry"}],
+    }
+
+
+def _resources(instance_types: str) -> dict:
+    """One instance of the first type in the comma-separated list that has capacity.
+
+    With more than one type, SageMaker tries them in order (an instance preference
+    list), so a job doesn't sit waiting for one type while another is free.
+    """
+    types = [t.strip() for t in instance_types.split(",") if t.strip()]
+    if not 1 <= len(types) <= 5:
+        raise ValueError("give one to five instance types")
+    if len(types) == 1:
+        return {"InstanceType": types[0], "InstanceCount": 1, "VolumeSizeInGB": 10}
+    return {
+        "InstancePreferences": [{"InstanceType": t, "InstanceCount": 1} for t in types],
+        "VolumeSizeInGB": 10,
     }
 
 
@@ -136,7 +153,7 @@ def wait(args: argparse.Namespace, aws: Aws | None = None) -> None:
     """Follow a job until it ends, printing each status change, then its metrics."""
     aws = aws or Aws(args.region)
     sagemaker = aws.client("sagemaker")
-    last = None
+    last = shown = None
     while True:
         job = sagemaker.describe_training_job(TrainingJobName=args.job)
         state = (job["TrainingJobStatus"], job.get("SecondaryStatus"))
@@ -144,6 +161,10 @@ def wait(args: argparse.Namespace, aws: Aws | None = None) -> None:
             message = job.get("SecondaryStatusTransitions", [{}])[-1].get("StatusMessage", "")
             print(f"{datetime.now():%H:%M:%S} {state[0]} / {state[1]} {message}".rstrip())
             last = state
+        selected = job.get("ResourceConfig", {}).get("SelectedInstanceType")
+        if selected and selected != shown:
+            print(f"running on {selected}")
+            shown = selected
         if state[0] in DONE:
             break
         time.sleep(30)
@@ -206,7 +227,11 @@ def main(argv: list[str] | None = None) -> None:
         choices=["pre_race", "in_race", "pre_race_anchored", "in_race_anchored"],
     )
     t.add_argument("--test-seasons", help="seasons to score race by race, e.g. 2022,2023")
-    t.add_argument("--instance-type", default="ml.m5.xlarge")
+    t.add_argument(
+        "--instance-type",
+        default=DEFAULT_INSTANCES,
+        help="one type, or up to five in order of preference, comma-separated",
+    )
     t.add_argument("--on-demand", action="store_true", help="skip spot capacity")
     t.add_argument("--max-minutes", type=int, default=60, help="stop the job after this long")
     t.add_argument("--wait", action="store_true", help="follow the job until it ends")

@@ -85,3 +85,18 @@ def test_archive_entries_outside_the_folder_are_refused(tmp_path):
         tar.addfile(info, io.BytesIO(b"x"))
     with tarfile.open(bad) as tar, pytest.raises(ValueError):
         safe_members(tar)
+
+
+def test_several_instance_types_become_a_preference_list():
+    from f1telemetry.apps.sagemaker import DEFAULT_INSTANCES
+
+    request = training_job(
+        args(instance_type="ml.g6.2xlarge, ml.g5.xlarge"), FakeAws(), "s3://b/features/pace/a/"
+    )
+    resources = request["ResourceConfig"]
+    assert "InstanceType" not in resources
+    assert resources["InstancePreferences"] == [
+        {"InstanceType": "ml.g6.2xlarge", "InstanceCount": 1},
+        {"InstanceType": "ml.g5.xlarge", "InstanceCount": 1},
+    ]
+    assert len(DEFAULT_INSTANCES.split(",")) <= 5
