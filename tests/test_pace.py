@@ -41,6 +41,8 @@ def _laps(races=12, drivers=4, length=20):
                         "reference_ms": 80000.0,
                         "lap_time_ms": ratio * 80000,
                         "clean": True,
+                        "clean_racing": True,
+                        "lap_condition": "clear_air",
                     }
                 )
     return pd.DataFrame(rows)
@@ -65,6 +67,32 @@ def test_walk_forward_trains_only_on_earlier_races():
     assert seen == [per_race * n for n in range(6, 12)]  # races 7-12, each on those before
     assert set(predictions["round"]) == set(range(7, 13))
     assert score(predictions)["laps"].iloc[0] == 6 * per_race
+
+
+def test_unclean_laps_are_predicted_but_not_learned_from():
+    seen = []
+
+    class Recorder:
+        def fit(self, X, y):
+            seen.append(len(X))
+            return self
+
+        def predict(self, X):
+            return X["team_quali_gap"].to_numpy() + 1.08
+
+    laps = _laps()
+    sc = (laps["lap_number"] == 5) & (laps["driver"] == "D0")
+    laps.loc[sc, ["clean", "clean_racing", "lap_condition"]] = [False, False, "safety_car"]
+    traffic = (laps["lap_number"] == 6) & (laps["driver"] == "D0")
+    laps.loc[traffic, ["clean_racing", "lap_condition"]] = [False, "traffic"]
+    predictions = walk_forward(
+        laps, ["team_quali_gap"], [2021], Recorder, min_train_races=3, train_on="clean_racing"
+    )
+    assert seen[0] == 6 * (4 * 20 - 2)  # neither the safety car nor the traffic lap
+    assert len(predictions) == 6 * 4 * 20  # but every lap is predicted
+    by_condition = score(predictions, ["lap_condition"])
+    assert by_condition.loc["safety_car", "laps"] == 6
+    assert predictions["clean"].sum() == 6 * (4 * 20 - 1)
 
 
 def test_settings_from_sagemaker_hyperparameters(tmp_path):

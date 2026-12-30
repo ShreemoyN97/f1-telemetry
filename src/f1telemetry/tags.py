@@ -26,6 +26,9 @@ listed in INFERRED. A lap can carry several tags at once (a VSC lap that is also
     push, managing   in a race: clear-air green laps well under or over the stint's pace
     lap_kind         in practice and qualifying: out, hot, cool_down, in, long_run or other;
                      in races: race
+    lap_condition    one label per lap, the most disruptive of: red_flag, wet, safety_car,
+                     vsc, in_lap, out_lap, start, restart, yellow, blue_flag, lapping,
+                     traffic, dirty_air, else clear_air (in practice and qualifying: lap_kind)
 
   clear_racing marks the laps that show a car's own race pace: green, no stop, not the
   start or a restart, not wet, in clear air or dirty air but not traffic, not lapping or
@@ -63,7 +66,24 @@ INFERRED = [
     "push",
     "managing",
     "lap_kind",
+    "lap_condition",
     "clear_racing",
+]
+CONDITIONS = [
+    "red_flag",
+    "wet",
+    "safety_car",
+    "vsc",
+    "in_lap",
+    "out_lap",
+    "start",
+    "restart",
+    "yellow",
+    "blue_flag",
+    "lapping",
+    "traffic",
+    "dirty_air",
+    "clear_air",
 ]
 
 
@@ -180,7 +200,36 @@ def tag_session(
         & ~tags["blue_flag"]
         & laps["lap_time_ms"].notna()
     )
+    tags["lap_condition"] = lap_condition(tags) if race else tags["lap_kind"]
     return tags.drop(columns="ahead_lap_offset")
+
+
+def lap_condition(tags: pd.DataFrame) -> pd.Series:
+    """One label per race lap: the most disruptive thing that happened on it, so that
+    every lap, clean or not, falls in exactly one group (CONDITIONS, most disruptive
+    first). The separate tags stay, since a lap can carry several."""
+    condition = pd.Series("clear_air", index=tags.index)
+    for name, mask in reversed(_condition_masks(tags)):
+        condition[mask.fillna(False).astype(bool)] = name
+    return condition
+
+
+def _condition_masks(tags: pd.DataFrame) -> list[tuple[str, pd.Series]]:
+    return [
+        ("red_flag", tags["red_flag"]),
+        ("wet", tags["wet"]),
+        ("safety_car", tags["safety_car"]),
+        ("vsc", tags["vsc"]),
+        ("in_lap", tags["in_lap"]),
+        ("out_lap", tags["out_lap"]),
+        ("start", tags["start_lap"]),
+        ("restart", tags["restart_lap"]),
+        ("yellow", tags["yellow"]),
+        ("blue_flag", tags["blue_flag"]),
+        ("lapping", tags["lapping"]),
+        ("traffic", tags["traffic"]),
+        ("dirty_air", tags["dirty_air"]),
+    ]
 
 
 def _pace_vs_stint(laps: pd.DataFrame, green: pd.Series) -> pd.Series:

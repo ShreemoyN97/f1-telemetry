@@ -104,13 +104,22 @@ def train(args: argparse.Namespace) -> None:
             lambda: make_model(settings["features"], **params),
             train_on=settings["train_on"],
         )
-        by_race = score(predictions, ["season", "round", "event"])
+        clean = predictions[predictions["clean"]]
+        by_race = score(clean, ["season", "round", "event"])
         by_race.to_csv(output_dir / "scores_by_race.csv")
-        overall = score(predictions).iloc[0]
+        # Every lap by what happened on it: where the model misses, and by how much.
+        score(predictions, ["lap_condition"]).sort_values("laps", ascending=False).to_csv(
+            output_dir / "scores_by_condition.csv"
+        )
+        overall = score(clean).iloc[0]
         metrics = {
             f"{k}_mae_s": round(float(overall[k]), 4) for k in ("model", "median", "last_lap")
         }
         metrics["scored_laps"] = int(overall["laps"])
+        racing = score(predictions[predictions["clean_racing"]]).iloc[0]
+        for k in ("model", "last_lap"):
+            metrics[f"clean_racing_{k}_mae_s"] = round(float(racing[k]), 4)
+        metrics["clean_racing_laps"] = int(racing["laps"])
         # One "name=value" per line, for SageMaker's metric definitions to pick up.
         for name, value in metrics.items():
             print(f"{name}={value}")

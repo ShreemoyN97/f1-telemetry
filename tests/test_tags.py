@@ -63,6 +63,11 @@ def test_race_laps_get_flags_gaps_and_restarts():
     assert tags.loc[("33", 3), "blue_flag"] and not tags.loc[("44", 3), "blue_flag"]
     assert tags.loc[("44", 4), "clear_racing"]
     assert not tags.loc[("33", 3), "clear_racing"]  # restart, traffic and a blue flag
+    # One condition per lap, the most disruptive: the restart outranks the traffic.
+    assert tags.loc[("33", 2), "lap_condition"] == "safety_car"
+    assert tags.loc[("33", 3), "lap_condition"] == "restart"
+    assert tags.loc[("44", 4), "lap_condition"] == "clear_air"
+    assert tags.loc[("44", 1), "lap_condition"] == "start"
 
 
 def test_qualifying_laps_get_a_kind():

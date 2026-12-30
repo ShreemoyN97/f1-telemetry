@@ -78,7 +78,15 @@ IN_RACE = PRE_RACE + [
 # most of a pre-race miss is the whole race running quicker or slower than expected.
 TAG_KEY = ["session_id", "driver_number", "lap_number"]
 # Tags kept on each lap: the gaps for CONTEXT, and clear_racing to choose training laps.
-TAGS = ["gap_ahead_s", "gap_behind_s", "traffic", "restart_lap", "blue_flag", "clear_racing"]
+TAGS = [
+    "gap_ahead_s",
+    "gap_behind_s",
+    "traffic",
+    "restart_lap",
+    "blue_flag",
+    "clear_racing",
+    "lap_condition",
+]
 TRAIN_ON = ("clean", "clean_racing")  # which laps to learn from; scoring is always on clean
 ANCHOR_FALLBACK = 1.07  # typical race pace against pole, for a weekend with no long runs
 FEATURE_SETS = {
@@ -399,9 +407,11 @@ def walk_forward(
 ) -> pd.DataFrame:
     """Score race by race: train on every earlier race, predict this one's clean laps.
 
-    train_on picks the laps to learn from (TRAIN_ON); every choice is scored on the same
-    clean laps, so scores compare. Returns one row per scored lap with the model's and
-    the baselines' predictions in ms.
+    train_on picks the laps to learn from (TRAIN_ON). Every lap of each test race with a
+    time is predicted, with its clean, clean_racing and lap_condition marks, so a score
+    can be taken on clean laps (the headline, comparable across choices), on clean racing
+    laps, or per condition. Returns one row per lap with the model's and the baselines'
+    predictions in ms.
     """
     clean = laps[laps["clean"]]
     learn = laps[laps[train_on]]
@@ -413,11 +423,15 @@ def walk_forward(
             continue
         before = set(order[:i])
         train = learn[[k in before for k in zip(learn["season"], learn["round"], strict=True)]]
-        test = clean[(clean["season"] == season) & (clean["round"] == rnd)]
-        model = make_model().fit(_trainable(train[features]), train["ratio"])
-        out = test[
-            ["season", "round", "event", "driver", "lap_number", "lap_time_ms", "reference_ms"]
+        test = laps[
+            (laps["season"] == season)
+            & (laps["round"] == rnd)
+            & laps["lap_time_ms"].notna()
+            & laps["reference_ms"].notna()
         ]
+        model = make_model().fit(_trainable(train[features]), train["ratio"])
+        cols = ["season", "round", "event", "driver", "lap_number", "lap_time_ms", "reference_ms"]
+        out = test[[*cols, "clean", "clean_racing", "lap_condition"]]
         out = out.assign(
             model_ms=model.predict(test[features]) * test["reference_ms"],
             # Baselines to beat: the field's typical pace, and the driver's last clean lap.
