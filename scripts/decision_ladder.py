@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 OUT = Path("output/decisions")
-PERIODS = {"2020-21": "2020,2021", "2022-23": "2022,2023"}
+PERIODS = {"2020-21": "2020,2021", "2022-23": "2022,2023", "2024-25": "2024,2025"}
 # (order, model, step, decision, feature set, laps learned from)
 STEPS = [
     (
@@ -176,7 +176,7 @@ def main():
                 "type": "code",
                 "lang": "python",
             },
-            {"label": "Input", "value": "data/features/pace_laps.parquet (2018-23 races)"},
+            {"label": "Input", "value": "data/features/pace_laps.parquet (2018-25 races)"},
             {"label": "Run at", "value": datetime.now(UTC).isoformat(timespec="seconds")},
         ],
     }

@@ -132,7 +132,9 @@ def _quali_gaps(curated: Path) -> pd.DataFrame:
     The reference is pole, unless qualifying was wet: then it is the fastest dry lap of
     practice, since a wet pole says nothing about a dry race. Both are known before the race.
     """
-    laps = pd.read_parquet(curated / "laps", columns=["session_id", "compound", "lap_time_ms"])
+    laps = pd.read_parquet(
+        curated / "laps", columns=["session_id", "driver", "compound", "lap_time_ms", "deleted"]
+    )
     laps["event"] = laps["session_id"].str.rsplit("-", n=1).str[0]
     code = laps["session_id"].str.rsplit("-", n=1).str[1]
     is_wet = laps["compound"].isin(WET_COMPOUNDS)
@@ -142,6 +144,14 @@ def _quali_gaps(curated: Path) -> pd.DataFrame:
 
     d = _read(curated, "drivers", session_type="qualifying")
     d["best_ms"] = d[["q1_ms", "q2_ms", "q3_ms"]].min(axis=1)
+    # Some results lack the Q1-Q3 times (Miami 2025): use the best valid lap instead.
+    valid = laps[(code == "Q") & ~laps["deleted"].fillna(False).astype(bool)]
+    best_lap = valid.groupby(["session_id", "driver"])["lap_time_ms"].min()
+    lap_best = pd.Series(
+        best_lap.reindex(pd.MultiIndex.from_frame(d[["session_id", "driver"]])).to_numpy(),
+        index=d.index,
+    )
+    d["best_ms"] = d["best_ms"].fillna(lap_best)
     d = d.dropna(subset=["best_ms"])
     d["event"] = d["session_id"].str.rsplit("-", n=1).str[0]
     pole = d.groupby("event")["best_ms"].min().rename("pole_ms")

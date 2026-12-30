@@ -6,7 +6,13 @@ pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
 from f1telemetry.apps.pace import _settings, main  # noqa: E402
-from f1telemetry.pace import compound_ranks, long_runs, score, walk_forward  # noqa: E402
+from f1telemetry.pace import (  # noqa: E402
+    _quali_gaps,
+    compound_ranks,
+    long_runs,
+    score,
+    walk_forward,
+)
 
 
 def test_compounds_ranked_within_each_weekend():
@@ -195,3 +201,32 @@ def test_the_command_offers_every_feature_set():
     from f1telemetry.pace import FEATURE_SETS
 
     assert sorted([*FEATURE_NAMES, *(f"{n}_cars" for n in FEATURE_NAMES)]) == sorted(FEATURE_SETS)
+
+
+def test_quali_gaps_fall_back_to_laps_when_results_lack_times(tmp_path):
+    laps = tmp_path / "laps" / "season=2025" / "session_type=qualifying"
+    drivers = tmp_path / "drivers" / "season=2025" / "session_type=qualifying"
+    laps.mkdir(parents=True)
+    drivers.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "session_id": ["2025-06-Q"] * 4,
+            "driver": ["VER", "VER", "NOR", "NOR"],
+            "compound": ["SOFT"] * 4,
+            "lap_time_ms": [86204, 85000, 86269, 87000],
+            "deleted": [False, True, False, False],  # a deleted lap is no pole
+        }
+    ).to_parquet(laps / "2025-06-Q.parquet")
+    pd.DataFrame(
+        {
+            "session_id": ["2025-06-Q"] * 2,
+            "driver": ["VER", "NOR"],
+            "team": ["Red Bull Racing", "McLaren"],
+            "q1_ms": pd.array([None, None], dtype="Int64"),
+            "q2_ms": pd.array([None, None], dtype="Int64"),
+            "q3_ms": pd.array([None, None], dtype="Int64"),
+        }
+    ).to_parquet(drivers / "2025-06-Q.parquet")
+    gaps = _quali_gaps(tmp_path).set_index("driver")
+    assert gaps["reference_ms"].tolist() == [86204, 86204]
+    assert gaps.loc["NOR", "driver_quali_gap"] == pytest.approx(86269 / 86204 - 1)
