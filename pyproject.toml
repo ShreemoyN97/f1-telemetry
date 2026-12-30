@@ -19,6 +19,8 @@ source = ["fastf1>=3.6", "pyarrow>=17", "certifi", "scipy>=1.11"]
 stream = ["confluent-kafka>=2.6", "psycopg[binary]>=3.2"]
 # Train and score the models.
 model = ["pandas>=2.2", "pyarrow>=17", "scikit-learn>=1.5"]
+# Start training jobs on SageMaker from the laptop.
+aws = ["boto3>=1.35"]
 dev = ["pytest>=8", "ruff>=0.8"]
 
 [project.scripts]
@@ -29,6 +31,7 @@ f1t-backfill = "f1telemetry.apps.backfill:main"
 f1t-curate = "f1telemetry.apps.curate:main"
 f1t-layouts = "f1telemetry.apps.layouts:main"
 f1t-pace = "f1telemetry.apps.pace:main"
+f1t-sagemaker = "f1telemetry.apps.sagemaker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/f1telemetry"]

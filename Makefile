@@ -6,15 +6,22 @@ STRIMZI_VERSION ?= 1.4.0
 IMAGE     ?= f1-telemetry:dev
 TRAIN_IMAGE ?= f1-telemetry-train:dev
 TEST_SEASONS ?= 2021
+FEATURES  ?= in_race
+# SageMaker runs x86 machines, so the image pushed for it is built for linux/amd64. Its
+# tag is the commit, plus the time when the training code has uncommitted changes: the
+# repository never moves a tag, so each job names exactly the code it ran.
+AWS_REGION ?= us-east-1
+TRAIN_TAG := $(shell git rev-parse --short HEAD)$(shell git diff --quiet HEAD -- src pyproject.toml Dockerfile.train || date +-dirty-%Y%m%d%H%M%S)
 VENV      ?= .venv
 PY        := $(VENV)/bin/python
 DATA_FILE  = data/$(subst :,-,$(SESSION)).parquet
 
-.PHONY: dev test lint fetch image up replay grafana down pace-data train-image train-docker
+.PHONY: dev test lint fetch image up replay grafana down pace-data train-image train-docker \
+	train-push train-sagemaker
 
 dev:
 	python3 -m venv $(VENV)
-	$(PY) -m pip install -e ".[dev,source,stream,model]"
+	$(PY) -m pip install -e ".[dev,source,stream,model,aws]"
 
 test:
 	$(PY) -m pytest -q
@@ -44,6 +51,21 @@ train-docker: train-image
 	  -v $(CURDIR)/models/pace:/opt/ml/model \
 	  -v $(CURDIR)/output/pace:/opt/ml/output/data \
 	  $(TRAIN_IMAGE) train --test-seasons $(TEST_SEASONS)
+
+# The same image on SageMaker: push it to ECR, then train there. Both use AWS_PROFILE.
+# Data prep stays here; f1t-sagemaker uploads only the training table.
+train-push:
+	acct=$$(aws sts get-caller-identity --query Account --output text) && \
+	registry=$$acct.dkr.ecr.$(AWS_REGION).amazonaws.com && \
+	aws ecr get-login-password --region $(AWS_REGION) | \
+	  docker login --username AWS --password-stdin $$registry && \
+	docker buildx build --platform linux/amd64 --provenance=false -f Dockerfile.train \
+	  -t $$registry/f1-telemetry-train:$(TRAIN_TAG) --push . && \
+	echo "pushed f1-telemetry-train:$(TRAIN_TAG)"
+
+train-sagemaker:
+	$(VENV)/bin/f1t-sagemaker train --image-tag $(TRAIN_TAG) --features $(FEATURES) \
+	  --test-seasons $(TEST_SEASONS) --wait
 
 up: image
 	mkdir -p data
