@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from f1telemetry import cars, specs, teams, upgrades
+from f1telemetry import cars, energy, specs, teams, upgrades
 
 # Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
 # uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
@@ -66,9 +66,17 @@ PRE_RACE = [
     "field_sprint_slope",
     "team_sprint_delta",
     "driver_sprint_delta",
-    "ground_effect",  # 1 from 2022, when new rules brought ground-effect cars
+    "rules_era",  # 0 for 2018-21, 1 for the ground-effect cars of 2022-25, 2 from 2026
 ]
-GROUND_EFFECT_FROM = 2022
+# The first season of each set of car rules. 2026 brought new engines with a bigger
+# battery share, active aero in place of DRS and an overtake mode within about 1 s.
+ERAS = (2018, 2022, 2026)
+
+
+def rules_era(season: pd.Series) -> pd.Series:
+    return season.astype(int).apply(lambda y: sum(y >= start for start in ERAS[1:])).astype(float)
+
+
 IN_RACE = PRE_RACE + [
     "position",
     "last_ratio",  # the driver's last clean lap this race
@@ -113,6 +121,8 @@ FEATURE_SETS |= {
 #   _team   the team's race form so far and the team model's prediction (teams.py)
 #   _mate   the driver against the teammate at earlier races; in-race sets also get the
 #           teammate's laps already finished in this race (teams.py)
+#   _energy battery use, seen as clipping (energy.py): the team's in qualifying; in-race
+#           sets also get the driver's on earlier laps of the race
 RELATIVE = ["team_quali_z", "driver_quali_z"]
 CIRCUIT = ["street_circuit"]
 STREET = {"permanent": 0.0, "semi_street": 1.0, "street": 2.0}
@@ -125,6 +135,7 @@ LAYERS = {
     "specs": specs.FEATURES,
     "team": teams.LAP_FEATURES,
     "mate": teams.MATE_RATING,  # in-race sets also get teams.MATE_LIVE: see feature_set
+    "energy": energy.QUALI_FEATURES,  # in-race sets also get energy.RACE_FEATURES
 }
 
 
@@ -140,16 +151,31 @@ def layer_names(base: list[str]) -> list[str]:
                         for spec in ("", "_specs"):
                             for team in ("", "_team"):
                                 for mate in ("", "_mate"):
-                                    names.append(f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}")
+                                    for en in ("", "_energy"):
+                                        names.append(
+                                            f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}{en}"
+                                        )
     return names
 
 
 def feature_set(name: str) -> list[str]:
-    for suffix in ("_mate", "_team", "_specs", "_upg", "_street", "_rel", "_shape", "_cars"):
+    for suffix in (
+        "_energy",
+        "_mate",
+        "_team",
+        "_specs",
+        "_upg",
+        "_street",
+        "_rel",
+        "_shape",
+        "_cars",
+    ):
         if name.endswith(suffix):
             layer = LAYERS[suffix[1:]]
             if suffix == "_mate" and name.startswith("in_race"):
                 layer = [*layer, *teams.MATE_LIVE]  # the race so far: in-race only
+            if suffix == "_energy" and name.startswith("in_race"):
+                layer = [*layer, *energy.RACE_FEATURES]
             return [*feature_set(name.removesuffix(suffix)), *layer]
     return FEATURE_SETS[name]
 
@@ -337,6 +363,34 @@ def _history(laps: pd.DataFrame) -> pd.DataFrame:
     return laps
 
 
+TRACK = ["length_m", "full_throttle_pct", "braking_zones", "avg_speed_kph"]
+
+
+def track_as_of(curated: str | Path) -> pd.DataFrame:
+    """Each event's layout figures as known before its race: the median over the
+    layout's events of the same rules era up to and including this one. Each event is
+    measured from its own qualifying (layouts.MEASURE_ORDER), so nothing comes from this
+    race or later."""
+    curated = Path(curated)
+    events = pd.read_parquet(curated / "event_layouts")
+    layouts = pd.read_parquet(curated / "layouts")[["layout_id", "circuit_id"]]
+    circuits = pd.read_parquet(curated / "circuits")[["circuit_id", "circuit_type"]]
+    track = events.drop(columns="circuit_id", errors="ignore").merge(layouts, on="layout_id")
+    track = track.merge(circuits, on="circuit_id", how="left")
+    track = track.sort_values(["season", "round"]).reset_index(drop=True)
+    # Full-throttle share and speeds depend on the car as well as the track, so a new
+    # set of rules starts again: the first race of an era uses its own qualifying.
+    track["rules_era"] = rules_era(track["season"])
+    for col in TRACK:
+        if col not in track:
+            track[col] = np.nan  # event_layouts from before these were stored: rebuild it
+        track[col] = track.groupby(["layout_id", "rules_era"])[col].transform(
+            lambda s: s.expanding().median()
+        )
+    track["street_circuit"] = track["circuit_type"].map(STREET)
+    return track[["season", "round", "layout_id", *TRACK, "street_circuit"]]
+
+
 def build_laps(curated: str | Path) -> pd.DataFrame:
     """One row per race lap with features and the target, clean laps marked."""
     curated = Path(curated)
@@ -375,17 +429,13 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     laps["anchor"] = (
         laps["field_longrun_ratio"].fillna(laps["field_sprint_ratio"]).fillna(ANCHOR_FALLBACK)
     )
-    laps["ground_effect"] = (laps["season"].astype(int) >= GROUND_EFFECT_FROM).astype(float)
+    laps["rules_era"] = rules_era(laps["season"])
 
     grid = _read(curated, "drivers", session_type="race")[["session_id", "driver", "grid_position"]]
     laps = laps.merge(grid, on=["session_id", "driver"], how="left")
     laps["grid_position"] = laps["grid_position"].where(laps["grid_position"] > 0, 20)
 
-    layouts = pd.read_parquet(curated / "layouts")
-    events = pd.read_parquet(curated / "event_layouts")[["season", "round", "layout_id"]]
-    circuits = pd.read_parquet(curated / "circuits")[["circuit_id", "circuit_type"]]
-    track = events.merge(layouts, on="layout_id").merge(circuits, on="circuit_id", how="left")
-    track["street_circuit"] = track["circuit_type"].map(STREET)
+    track = track_as_of(curated)
     cols = ["length_m", "full_throttle_pct", "braking_zones", "avg_speed_kph", "street_circuit"]
     laps = laps.merge(track[["season", "round", *cols]], on=["season", "round"], how="left")
 
@@ -431,6 +481,7 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     laps = _history(laps)
     laps = teams.add_to_laps(laps)
     laps = teams.add_teammates(laps)
+    laps = energy.add_energy(laps, curated)
     return laps.sort_values(["season", "round", "driver", "lap_number"]).reset_index(drop=True)
 
 

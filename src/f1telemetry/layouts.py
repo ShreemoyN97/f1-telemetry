@@ -321,6 +321,12 @@ def build_layouts(raw: str | Path, curated: str | Path, seasons: list[int] | Non
                 "length_m": m.length_m,
                 "shape_difference_m": shape,
                 "best_lap_ms": m.lap_time_ms,
+                # This event's own figures, so a model can use only what was known by
+                # then (pace.py takes medians over a layout's events up to each race).
+                "full_throttle_pct": m.full_throttle_pct,
+                "braking_zones": m.braking_zones,
+                "top_speed_kph": m.top_speed_kph,
+                "avg_speed_kph": m.avg_speed_kph,
             }
         )
     # Unmeasured events get their circuit's layout when the circuit has only one.
@@ -353,6 +359,7 @@ def build_layouts(raw: str | Path, curated: str | Path, seasons: list[int] | Non
                 "seasons": ",".join(str(s) for s in sorted(lay.seasons)),
                 "events": len(lay.events),
                 # Medians over every event on this layout; the reference event is the first.
+                # For describing the track only: models use pace.track_as_of instead.
                 "length_m": float(np.median([m.length_m for m in lay.events])),
                 "full_throttle_pct": float(np.median([m.full_throttle_pct for m in lay.events])),
                 "braking_zones": int(np.median([m.braking_zones for m in lay.events])),

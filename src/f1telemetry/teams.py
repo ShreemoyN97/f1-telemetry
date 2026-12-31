@@ -47,7 +47,7 @@ TRACK = [
     "track_slow_share",
     "track_medium_share",
     "track_fast_share",
-    "ground_effect",
+    "rules_era",
     "wet_quali",
 ]
 # The team's form, from its own earlier races only (see add_form).

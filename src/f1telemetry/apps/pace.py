@@ -33,7 +33,7 @@ BASE_NAMES = [
     "in_race_anchored_context",
 ]
 FEATURE_NAMES = [
-    f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}"
+    f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}{en}"
     for name in BASE_NAMES
     for car in ("", "_cars", "_shape")
     for rel in ("", "_rel")
@@ -42,6 +42,7 @@ FEATURE_NAMES = [
     for spec in ("", "_specs")
     for team in ("", "_team")
     for mate in ("", "_mate")
+    for en in ("", "_energy")
 ]
 
 OPT_ML = Path(os.environ.get("SM_OPT_ML", "/opt/ml"))

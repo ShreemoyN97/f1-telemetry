@@ -255,3 +255,38 @@ def test_models_take_their_familys_tuned_settings():
     # Given settings win: the ladder's first steps rerun with the settings they had.
     first = make_model("in_race", **FIRST_SETTINGS)
     assert first.get_params()["min_samples_leaf"] == FIRST_SETTINGS["min_samples_leaf"]
+
+
+def test_track_figures_use_only_events_up_to_the_race(tmp_path):
+    pd = pytest.importorskip("pandas")
+    from f1telemetry.pace import track_as_of
+
+    rows = [
+        {"season": 2024, "round": 1, "layout_id": "x-1", "circuit_id": "x", "length_m": 1000.0},
+        {"season": 2025, "round": 1, "layout_id": "x-1", "circuit_id": "x", "length_m": 1010.0},
+        {"season": 2026, "round": 1, "layout_id": "x-1", "circuit_id": "x", "length_m": 1100.0},
+    ]
+    for r in rows:
+        r.update(full_throttle_pct=60.0, braking_zones=8, avg_speed_kph=200.0)
+    (tmp_path / "event_layouts").mkdir()
+    pd.DataFrame(rows).to_parquet(tmp_path / "event_layouts" / "part.parquet")
+    (tmp_path / "layouts").mkdir()
+    pd.DataFrame([{"layout_id": "x-1", "circuit_id": "x", "length_m": 1010.0}]).to_parquet(
+        tmp_path / "layouts" / "part.parquet"
+    )
+    (tmp_path / "circuits").mkdir()
+    pd.DataFrame([{"circuit_id": "x", "circuit_type": "street"}]).to_parquet(
+        tmp_path / "circuits" / "part.parquet"
+    )
+    t = track_as_of(tmp_path).set_index("season")
+    assert t.loc[2024, "length_m"] == 1000.0  # its own qualifying only
+    assert t.loc[2025, "length_m"] == pytest.approx(1005.0)  # never the 2026 figure
+    assert t.loc[2026, "street_circuit"] == 2.0
+    assert t.loc[2026, "length_m"] == 1100.0  # new rules: its own qualifying only
+
+
+def test_rules_era():
+    pd = pytest.importorskip("pandas")
+    from f1telemetry.pace import rules_era
+
+    assert rules_era(pd.Series([2018, 2021, 2022, 2025, 2026])).tolist() == [0, 0, 1, 1, 2]

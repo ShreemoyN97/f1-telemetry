@@ -11,6 +11,7 @@ tune         b: model settings against over-fitting, chosen on 2022-23 only, so 
 confirm      the best settings from tune on every period, with three seeds each.
 combined     those settings on the no_practice table (NO_PRACTICE_TABLE), three seeds.
 mate_confirm in-race steps 10 and 12 (teammate) with two more seeds each.
+holdout      the chosen models on 2026, scored once, and on the other periods again.
 
 Each run lands in output/decisions/experiments/<name>/<run>; results in <name>.json.
 Finished runs are kept, so a stopped experiment picks up where it left off.
@@ -149,6 +150,28 @@ def plan(name):
             for period in ladder.PERIODS
             for seed in (1, 2)
         ]
+    if name == "holdout":
+        # 2026, scored once with the chosen models (decisions 0005 and 0006), each race
+        # predicted from every earlier race, with and without the battery layer
+        # (_energy). Declared before the run: the version with _energy is the one
+        # reported for 2026; the other shows what the battery features add. The other
+        # periods run again on the same table, for the era and layout changes.
+        ladder.PERIODS["2026"] = "2026"
+        runs = []
+        for model, order in (("pre_race", 10), ("in_race", 12)):
+            base = step(model, order)
+            for energy in ("", "_energy"):
+                s = (
+                    base[0],
+                    base[1],
+                    base[2] + (" + battery" if energy else ""),
+                    base[3],
+                    base[4] + energy,
+                    base[5],
+                )
+                for period in ladder.PERIODS:
+                    runs.append((f"{model}-{order}{energy}-{period}", s, period, {}, None))
+        return runs
     raise SystemExit(f"unknown experiment {name}")
 
 

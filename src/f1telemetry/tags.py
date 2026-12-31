@@ -16,8 +16,9 @@ listed in INFERRED. A lap can carry several tags at once (a VSC lap that is also
     restart_lap      the first lap after a lap under a safety car, VSC or red flag
     gap_ahead_s      time since the car in front, on any lap, crossed the line
     gap_behind_s     time until the car behind crossed the line
-    traffic          under TRAFFIC_S behind a car: in its wake, within DRS range
-    dirty_air        TRAFFIC_S to CLEAR_AIR_S behind: losing downforce, not yet in DRS range
+    traffic          under TRAFFIC_S behind a car: in its wake, within attack range (DRS
+                     to 2025, the overtake mode's extra power from 2026)
+    dirty_air        TRAFFIC_S to CLEAR_AIR_S behind: losing downforce, not yet in attack range
     clear_air        nothing within CLEAR_AIR_S ahead
     lapping          catching a car at least a lap down
     fighting         within TRAFFIC_S of a car on the same lap, ahead or behind
@@ -42,7 +43,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-TRAFFIC_S = 1.0  # DRS range, and where a following car loses most downforce
+# Attack range (DRS, then from 2026 the overtake mode), and where a following car loses
+# most downforce.
+TRAFFIC_S = 1.0
 CLEAR_AIR_S = 2.0
 PUSH_FRACTION = -0.004  # 0.4% under the stint's median pace
 MANAGING_FRACTION = 0.008  # 0.8% over it
