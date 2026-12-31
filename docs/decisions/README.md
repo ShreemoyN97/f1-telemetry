@@ -9,3 +9,4 @@ Short records of why each choice was made, each citing the public documentation 
 | [0003](0003-data-terms-and-public-api.md) | What may be shared publicly: code and derived analytics, not raw F1 data |
 | [0004](0004-car-data-sources.md) | Car upgrades and design specs from the FIA's documents, F1DB and Wikipedia |
 | [0005](0005-tuned-pace-models.md) | Tuned pace models, no practice stand-in for wet qualifying, training on Fargate |
+| [0006](0006-team-and-teammate-features.md) | A team-level model, and the teammate's laps in the in-race model |

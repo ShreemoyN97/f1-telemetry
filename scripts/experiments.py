@@ -10,6 +10,7 @@ tune         b: model settings against over-fitting, chosen on 2022-23 only, so 
              other periods stay a fair test of whatever is picked.
 confirm      the best settings from tune on every period, with three seeds each.
 combined     those settings on the no_practice table (NO_PRACTICE_TABLE), three seeds.
+mate_confirm in-race steps 10 and 12 (teammate) with two more seeds each.
 
 Each run lands in output/decisions/experiments/<name>/<run>; results in <name>.json.
 Finished runs are kept, so a stopped experiment picks up where it left off.
@@ -134,6 +135,20 @@ def plan(name):
                         )
                     )
         return runs
+    if name == "mate_confirm":
+        # Seed 0 of each is the ladder's own run (output/decisions/runs).
+        return [
+            (
+                f"in_race-{order}-{period}-s{seed}",
+                step("in_race", order),
+                period,
+                {"random_state": seed},
+                None,
+            )
+            for order in (10, 12)
+            for period in ladder.PERIODS
+            for seed in (1, 2)
+        ]
     raise SystemExit(f"unknown experiment {name}")
 
 

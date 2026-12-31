@@ -109,6 +109,23 @@ STEPS = [
         "clean_racing",
     ),
     (
+        11,
+        "pre_race",
+        "Team form",
+        "The team's race pace so far (this season, last 3 races, last season) and the "
+        "team-level model's prediction, from earlier races only",
+        "pre_race_anchored_cars_team",
+        "clean_racing",
+    ),
+    (
+        12,
+        "pre_race",
+        "Teammate",
+        "The driver's race pace against the teammate at earlier races (step 10, without team form)",
+        "pre_race_anchored_cars_mate",
+        "clean_racing",
+    ),
+    (
         1,
         "in_race",
         "First version",
@@ -187,6 +204,24 @@ STEPS = [
         "Simpler trees against over-fitting; wet-qualifying weekends keep the season-average "
         "car profile (decision 0005)",
         "in_race_context_shape_rel_street_upg",
+        "clean_racing",
+    ),
+    (
+        11,
+        "in_race",
+        "Team form",
+        "The team's race pace so far (this season, last 3 races, last season) and the "
+        "team-level model's prediction, from earlier races only",
+        "in_race_context_shape_rel_street_upg_team",
+        "clean_racing",
+    ),
+    (
+        12,
+        "in_race",
+        "Teammate",
+        "The teammate's laps already finished in this race, and the driver against the "
+        "teammate at earlier races (step 10, without team form)",
+        "in_race_context_shape_rel_street_upg_mate",
         "clean_racing",
     ),
 ]

@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--image-tag", required=True, help="tag pushed by make train-push")
     t.add_argument("--data", default=f"data/features/{TABLE}")
     t.add_argument(
-        "--features", default="in_race_context_shape_rel_street_upg", choices=FEATURE_NAMES
+        "--features", default="in_race_context_shape_rel_street_upg_mate", choices=FEATURE_NAMES
     )
     t.add_argument("--train-on", choices=["clean", "clean_racing"])
     t.add_argument("--job-name", help="default: f1t-pace-<feature set>-<UTC time>")

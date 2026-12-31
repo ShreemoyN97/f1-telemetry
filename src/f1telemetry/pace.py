@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from f1telemetry import cars, specs, upgrades
+from f1telemetry import cars, specs, teams, upgrades
 
 # Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
 # uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
@@ -110,6 +110,9 @@ FEATURE_SETS |= {
 #   _street the circuit's type: 0 permanent, 1 semi-street (a park or car park), 2 street
 #   _upg    the parts the team declared new at this race and so far this season (2024 on)
 #   _specs  how the car is built: engine maker, works engine, suspension, gearbox
+#   _team   the team's race form so far and the team model's prediction (teams.py)
+#   _mate   the driver against the teammate at earlier races; in-race sets also get the
+#           teammate's laps already finished in this race (teams.py)
 RELATIVE = ["team_quali_z", "driver_quali_z"]
 CIRCUIT = ["street_circuit"]
 STREET = {"permanent": 0.0, "semi_street": 1.0, "street": 2.0}
@@ -120,6 +123,8 @@ LAYERS = {
     "street": CIRCUIT,
     "upg": upgrades.FEATURES,
     "specs": specs.FEATURES,
+    "team": teams.LAP_FEATURES,
+    "mate": teams.MATE_RATING,  # in-race sets also get teams.MATE_LIVE: see feature_set
 }
 
 
@@ -133,14 +138,19 @@ def layer_names(base: list[str]) -> list[str]:
                 for street in ("", "_street"):
                     for upg in ("", "_upg"):
                         for spec in ("", "_specs"):
-                            names.append(f"{name}{car}{rel}{street}{upg}{spec}")
+                            for team in ("", "_team"):
+                                for mate in ("", "_mate"):
+                                    names.append(f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}")
     return names
 
 
 def feature_set(name: str) -> list[str]:
-    for suffix in ("_specs", "_upg", "_street", "_rel", "_shape", "_cars"):
+    for suffix in ("_mate", "_team", "_specs", "_upg", "_street", "_rel", "_shape", "_cars"):
         if name.endswith(suffix):
-            return [*feature_set(name.removesuffix(suffix)), *LAYERS[suffix[1:]]]
+            layer = LAYERS[suffix[1:]]
+            if suffix == "_mate" and name.startswith("in_race"):
+                layer = [*layer, *teams.MATE_LIVE]  # the race so far: in-race only
+            return [*feature_set(name.removesuffix(suffix)), *layer]
     return FEATURE_SETS[name]
 
 
@@ -419,6 +429,8 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     # not lapping or being lapped (tags.clear_racing).
     laps["clean_racing"] = laps["clean"] & laps["clear_racing"]
     laps = _history(laps)
+    laps = teams.add_to_laps(laps)
+    laps = teams.add_teammates(laps)
     return laps.sort_values(["season", "round", "driver", "lap_number"]).reset_index(drop=True)
 
 
@@ -465,11 +477,11 @@ def _trainable(X: pd.DataFrame) -> pd.DataFrame:
     return X.assign(**{c: 0.0 for c in empty}) if empty else X
 
 
-# The chosen models (decision record 0005): each tuned against over-fitting on 2022-23,
+# The chosen models (decision records 0005 and 0006): each tuned against over-fitting on 2022-23,
 # then checked on every period with three seeds.
 DEFAULT_FEATURES = {
     "pre_race": "pre_race_anchored_cars",
-    "in_race": "in_race_context_shape_rel_street_upg",
+    "in_race": "in_race_context_shape_rel_street_upg_mate",  # decision 0006
 }
 DEFAULT_TRAIN_ON = "clean_racing"
 TUNED = {
