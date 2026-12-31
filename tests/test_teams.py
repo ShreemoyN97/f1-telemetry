@@ -1,7 +1,7 @@
-import numpy as np
-import pandas as pd
 import pytest
 
+np = pytest.importorskip("numpy")  # the model extra; CI's dev extra skips these tests
+pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
 from f1telemetry import teams as tm  # noqa: E402
