@@ -1,6 +1,6 @@
 # 0011. The race dashboard and the chat agent: Amplify, Amazon Ergo, one Cognito sign-in
 
-**Status:** accepted, January 2027
+**Status:** accepted, January 2027; the team roles are in 0012
 
 ## Context
 With the race weekend models built (0009, 0010), the owner wanted an application: a

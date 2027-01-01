@@ -8,7 +8,9 @@ Grafana shows the race as it happens. Everything runs on a local Kubernetes clus
 On top sit lap-time and race weekend models (decisions 0005-0010) and a race dashboard:
 it replays any race from 2020 to 2026 as if live, with each model's predictions beside
 it, and a chat agent on Amazon Ergo that answers from those models. It is hosted on
-Amplify behind a Cognito sign-in (decision 0011).
+Amplify behind a Cognito sign-in (decision 0011). Pick a team and a role (race engineer,
+driver, strategy, performance or team principal) and the page and the chat take that
+team's side: our cars in depth, rivals only as public timing shows them (decision 0012).
 
 ```
 OpenF1 / FastF1 ──► Parquet cache (local or private S3)
@@ -62,8 +64,9 @@ registry, and CI runs in GitHub Actions. AWS holds private S3 buckets, an IAM ro
 GitHub OIDC (no stored keys) and a $5 budget alert, plus pay-per-use pieces: training
 runs on Fargate spot, and the hosted dashboard (Amplify, Lambda, API Gateway, Cognito),
 which costs cents a month, with the chat agent under a cent a question. See
-[docs/decisions/0002-local-kubernetes-first.md](docs/decisions/0002-local-kubernetes-first.md)
-and [0011](docs/decisions/0011-dashboard-and-chat-agent.md).
+[docs/decisions/0002-local-kubernetes-first.md](docs/decisions/0002-local-kubernetes-first.md),
+[0011](docs/decisions/0011-dashboard-and-chat-agent.md) and
+[0012](docs/decisions/0012-team-roles.md).
 
 ## Data and trademarks
 

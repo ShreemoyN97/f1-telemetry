@@ -15,3 +15,4 @@ Short records of why each choice was made, each citing the public documentation 
 | [0009](0009-race-weekend-models.md) | The race weekend models M1-M9, the 2026 feedback loop, synthetic laps and pretrained models |
 | [0010](0010-scoring-2026-rounds-4-23.md) | The end of the 2026 feedback loop: real laps only, rounds 7-23 scored once |
 | [0011](0011-dashboard-and-chat-agent.md) | The race dashboard and the chat agent: Amplify, Amazon Ergo, one Cognito sign-in |
+| [0012](0012-team-roles.md) | The dashboard seen by one team: five roles, rivals kept at arm's length |
