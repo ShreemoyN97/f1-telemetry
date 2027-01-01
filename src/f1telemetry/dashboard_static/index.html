@@ -19,9 +19,9 @@
   </label>
   <label class="grow">Jump to lap <input id="from" type="range" min="1" max="60" value="1"><span id="fromLabel">1</span></label>
   <nav>
+    <button id="signOut" class="hidden" type="button">Sign out</button>
     <button class="tab active" data-tab="live">Race replay</button>
     <button class="tab" data-tab="weekend">Weekend models</button>
-    <button class="tab" data-tab="ask">Ask</button>
   </nav>
 </header>
 
@@ -57,13 +57,22 @@
   <section class="panel"><div class="panel-head"><h2>Strategy (M7)</h2></div><div id="strategy"></div></section>
   <section class="panel wide"><div class="panel-head"><h2>Debrief (M9)</h2></div><div id="debrief"></div></section>
 </main>
-<main id="ask" class="view hidden">
-  <section class="panel chat">
-    <div class="panel-head"><h2>Ask the race engineer</h2><span class="muted">Amazon Ergo on Bedrock, answering from the project's models</span></div>
-    <div id="chatLog"><div class="empty">Ask about the race picked above or any race from 2020 to 2026, for example: "Where did the lap model miss most, and why?" or "Was one stop right here?"</div></div>
-    <form id="chatForm"><input id="chatInput" autocomplete="off" placeholder="Ask about a race, a team or a model"><button class="primary" type="submit">Ask</button></form>
-  </section>
-</main>
+<div id="gate" class="gate hidden">
+  <div class="gate-card">
+    <div class="gate-mark"></div>
+    <h1>Race dashboard</h1>
+    <p>Past races replayed as if live, the weekend's model predictions, and a race engineer to ask about them.</p>
+    <button id="gateSignIn" class="primary" type="button">Sign in</button>
+    <p class="muted small">Accounts are by invitation only.</p>
+  </div>
+</div>
+<button id="chatOpen" class="chat-fab" aria-label="Ask the race engineer">Ask the race engineer</button>
+<aside id="chatBox" class="chat-pop hidden" aria-label="Ask the race engineer">
+  <div class="chat-head"><div><b>Race engineer</b><span class="muted">Amazon Ergo, answering from the project's models</span></div>
+    <button id="chatClose" type="button" aria-label="Close">×</button></div>
+  <div id="chatLog"><div class="empty">Ask about the race you're watching or any race from 2020 to 2026, for example: "Why is the lap model missing so much right now?" or "Was one stop right here?"</div></div>
+  <form id="chatForm"><input id="chatInput" autocomplete="off" placeholder="Ask about this race, a team or a model"><button class="primary" type="submit">Ask</button></form>
+</aside>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

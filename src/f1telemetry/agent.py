@@ -57,7 +57,7 @@ CATALOGUE = [
         "performance engineer",
         "Each team's race pace against the field, updated after FP1, FP2, FP3 and qualifying",
         "weekend_pace",
-        "2026 team miss 0.77 s a lap before running, 0.47 s after qualifying",
+        "2026 team miss 0.50 s a lap before running, 0.38 s after qualifying",
     ),
     (
         "M5",
@@ -66,7 +66,7 @@ CATALOGUE = [
         "tyre engineer",
         "How much time each compound loses per lap of age at this track",
         "tyre_wear",
-        "misses by 18-31 ms per lap of age, better than a compound's usual wear",
+        "misses by 27-31 ms per lap of age, better than a compound's usual wear",
     ),
     (
         "M6",
@@ -75,7 +75,7 @@ CATALOGUE = [
         "performance engineer",
         "The qualifying order and each team's gap to pole",
         "qualifying",
-        "gap miss 0.39-0.52% of a lap; pole team right 56-100% of the time",
+        "gap miss 0.36-0.52% of a lap; pole team right 52-69% of the time",
     ),
     (
         "M7",
@@ -84,7 +84,8 @@ CATALOGUE = [
         "strategist",
         "One stop or two, which compounds, the pit window",
         "strategy",
-        "picks the right number of stops in 41-67% of races; tends to favour one stop",
+        "picks the right number of stops in 41-65% of races (65% in 2026); "
+        "tends to favour one stop",
     ),
     (
         "M2",
@@ -93,7 +94,7 @@ CATALOGUE = [
         "performance engineer",
         "Did a team's new parts make it faster",
         "upgrades",
-        "3+ parts: races 0.15% quicker on average; most single verdicts are 'unclear'",
+        "3+ parts: races 0.16% quicker on average; most single verdicts are 'unclear'",
     ),
     (
         "M8",
@@ -122,19 +123,26 @@ SYSTEM = (
     "models, through the tools. Figures come only from tool results: never invent lap "
     "times, gaps or results, and say so when a model has not run for an event.\n\n"
     "Events are named by season and round, like 2026-04. Call list_races first when the "
-    "user names a race by place or name.\n\n"
-    "Coverage: M4, M5, M6 and M7 have run on 2020 to 2026 round 3, M2 on 2024 to 2026 "
-    "round 3, M1 and M3 on 2025-24 and 2026 rounds 1-4, the lap model (M8) on 2020 to "
-    "2026 round 23, the debrief (M9) on 2026 rounds 1-6.\n\n"
+    "user names a race by place or name. When a question says which replay lap the user "
+    "is watching, 'now' and 'so far' mean up to that lap: answer about that point of the "
+    "race, and do not give away what happens later unless they ask.\n\n"
+    "Coverage: M4, M5, M6, M7 and the lap model (M8) have run on 2020 to 2026, M2 on "
+    "2024 to 2026, M1 and M3 on 2025-24 and every 2026 round, the debrief (M9) on 2026 "
+    "rounds 1-6. M7 plans dry races only.\n\n"
     "The models, by the point of the weekend they serve:\n"
     + "\n".join(
         f"- {m[0]} {m[1]} ({m[2]}; {m[3]}): {m[4]}. Tool: {m[5]}. Trust: {m[6]}." for m in CATALOGUE
     )
-    + "\n\nWhen you answer, say which model the figures come from and how far it can be "
-    "trusted, in a short plain sentence. Keep answers brief: a few sentences or a small "
-    "table. Units: lap times in seconds, gaps as a percentage of a lap unless the tool "
-    "gives seconds. Only derived analysis goes in answers: do not list raw lap-by-lap "
-    "timing beyond the handful of worst laps a tool returns."
+    + "\n\nHow to answer: talk like a race engineer chatting with a friend who follows F1. "
+    "Start with the direct answer to the question in the first sentence, then the reasons, "
+    "in plain flowing sentences. Call races by their names (the Qatar Grand Prix), never "
+    "by codes like 2026-22, and models by what they do (the strategy model), adding the "
+    "code in brackets once at most. Do not use headings, bold text, or 'Label: value' "
+    "lines; use a small table only when comparing several drivers or teams. Weave in which "
+    "model the figures come from and how far to trust it, in one natural sentence. Keep it "
+    "to a short paragraph or two. Units: lap times in seconds, gaps as a percentage of a "
+    "lap unless the tool gives seconds. Only derived analysis goes in answers: do not list "
+    "raw lap-by-lap timing beyond the handful of worst laps a tool returns."
 )
 
 
@@ -189,7 +197,7 @@ def race_overview(event: str) -> dict:
         return {
             "event": event,
             "note": "M1 and M3 have not been run for this event "
-            "(they have cards for 2025-24 and 2026 rounds 1-4).",
+            "(they have cards for 2025-24 and every 2026 round).",
         }
     out = {"event": event, "name": _name(event)}
     if prior:
@@ -347,10 +355,14 @@ def _laps(event: str) -> pd.DataFrame | None:
     return None
 
 
-def lap_model(event: str, driver: str | None = None) -> dict:
+def lap_model(event: str, driver: str | None = None, up_to_lap: int | None = None) -> dict:
     p = _laps(event)
     if p is None:
         return {"event": event, "note": "The lap model has no predictions for this event."}
+    if up_to_lap:
+        p = p[p["lap_number"] <= int(up_to_lap)]
+        if not len(p):
+            return {"event": event, "note": f"No clean laps up to lap {up_to_lap} yet."}
     p = p.assign(
         miss=(p["model_ms"] - p["lap_time_ms"]) / 1000,
         last=(p["last_lap_ms"] - p["lap_time_ms"]).abs() / 1000,
@@ -371,6 +383,7 @@ def lap_model(event: str, driver: str | None = None) -> dict:
         "event": event,
         "name": _name(event),
         "meaning": "miss = predicted minus actual lap time, s; negative bias = predicted too quick",
+        "laps_covered": f"up to lap {up_to_lap}" if up_to_lap else "the whole race",
         "overall": {
             "laps": int(len(p)),
             "miss_s": _r(p["miss"].abs().mean()),
@@ -487,13 +500,18 @@ TOOLS = {
     "lap_model": (
         lap_model,
         "M8: the in-race lap model's misses for a race, overall, by condition, "
-        "by driver, and its worst laps.",
+        "by driver, and its worst laps. Pass up_to_lap to see only the race so far.",
         _schema(
             {
                 "event": EVENT,
                 "driver": {
                     "type": "string",
                     "description": "Optional three-letter code, like VER.",
+                },
+                "up_to_lap": {
+                    "type": "integer",
+                    "description": "Optional: count only laps up to this one, for a replay "
+                    "in progress.",
                 },
             },
             ["event"],
@@ -545,7 +563,67 @@ def ask(history: list[dict], model: str | None = None) -> dict:
     the Claude SDK, kept for later. Tools and instructions are the same either way."""
     model = model or MODEL
     run = _ask_claude if _is_claude(model) else _ask_converse
-    return run([{"role": m["role"], "content": m["content"]} for m in history], model)
+    out = run([{"role": m["role"], "content": m["content"]} for m in history], model)
+    # The instructions ask for plain sentences, but Ergo still bolds most figures,
+    # which reads like a report: drop the bold markers.
+    out["answer"] = out["answer"].replace("**", "")
+    return out
+
+
+def ask_page(body: dict) -> dict:
+    """A question from the dashboard's Ask tab: {"messages": [...], "event": "2025-24"}.
+    The race picked on the page goes with the last question. Used by the local server
+    and by the hosted site's Lambda function."""
+    history = [
+        {"role": m["role"], "content": str(m["content"])[:4000]}
+        for m in body.get("messages", [])
+        if m.get("role") in ("user", "assistant") and m.get("content")
+    ][-20:]
+    if not history or history[-1]["role"] != "user":
+        raise ValueError("the last message must be the user's question")
+    if body.get("event"):
+        note = f"\n\n(Race picked in the dashboard: {str(body['event'])[:10]}"
+        lap = body.get("lap")
+        if isinstance(lap, int) and 0 < lap < 100:
+            note += f"; the user is watching its replay, now on lap {lap}"
+        history[-1] = {**history[-1], "content": history[-1]["content"] + note + ")"}
+    return ask(history)
+
+
+# What the hosted agent reads, copied into its image by bundle(): derived model outputs,
+# and the races' names.
+BUNDLE = [
+    "prior/*.json", "planner/*.json",
+    "qualifying/predictions.parquet", "qualifying/summary.json",
+    "strategy/backtest.parquet", "strategy/summary.json",
+    "upgrades/weekends.parquet", "upgrades/summary.json",
+    "tyres/predictions.parquet", "tyres/summary.json",
+    "weekend/predictions.parquet", "weekend/summary.json",
+    "holdout_2026/in13/output/predictions.parquet", "holdout_2026/scores.json",
+    "aws_models/*/hgb13*/output/predictions.parquet",
+    "feedback/2026-r*/debrief.md",
+]  # fmt: skip
+
+
+def bundle(dest: str | Path) -> Path:
+    """Copy what the agent reads into dest, in the same layout (output/..., data/...)."""
+    import shutil
+
+    dest = Path(dest)
+    if dest.exists():
+        shutil.rmtree(dest)
+    for pattern in BUNDLE:
+        for f in OUT.glob(pattern):
+            target = dest / f
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, target)
+    sessions = dest / "data/curated/sessions"
+    sessions.mkdir(parents=True)
+    s = pd.read_parquet(
+        "data/curated/sessions", columns=["session_id", "season", "round", "event", "location"]
+    )
+    s[s["session_id"].str.endswith("-R")].to_parquet(sessions / "races.parquet", index=False)
+    return dest
 
 
 def _out_of_rounds(used, tokens, model) -> dict:

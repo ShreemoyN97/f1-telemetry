@@ -3,7 +3,7 @@ practice, sprint qualifying and form. Results in output/qualifying/.
 
     python scripts/qualifying_sim.py
 
-2026 is scored on rounds 1-3 only. Small fits: runs on the laptop.
+2026 is scored on every round. Small fits: runs on the laptop.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import pandas as pd
 from f1telemetry import qualifying, weekend
 
 OUT = Path("output/qualifying")
-LAST_2026_ROUND = 3
+LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done
 
 
 def _period(season: pd.Series) -> np.ndarray:

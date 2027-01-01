@@ -87,3 +87,65 @@ def test_every_tool_schema_matches_its_function():
 
 def test_catalogue_names_only_real_tools():
     assert {m[5] for m in agent.CATALOGUE} <= set(agent.TOOLS)
+
+
+def test_ask_page_adds_the_picked_race_and_trims(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(agent, "ask", lambda h: seen.setdefault("h", h) and {"answer": "ok"})
+    msgs = [{"role": "user", "content": "q"}] * 30 + [{"role": "system", "content": "x"}]
+    agent.ask_page({"messages": msgs, "event": "2026-04"})
+    assert len(seen["h"]) == 20
+    assert seen["h"][-1]["content"].endswith("(Race picked in the dashboard: 2026-04)")
+    with pytest.raises(ValueError):
+        agent.ask_page({"messages": [{"role": "assistant", "content": "hi"}]})
+
+
+def test_lambda_handler_replies_and_refuses_bad_requests(monkeypatch):
+    import base64
+
+    from f1telemetry import lambda_chat
+
+    monkeypatch.setattr(agent, "ask", lambda h: {"answer": "ok", "tools": []})
+    body = json.dumps({"messages": [{"role": "user", "content": "q"}]})
+    r = lambda_chat.handler({"body": body}, None)
+    assert r["statusCode"] == 200 and json.loads(r["body"])["answer"] == "ok"
+    enc = base64.b64encode(body.encode()).decode()
+    assert lambda_chat.handler({"body": enc, "isBase64Encoded": True}, None)["statusCode"] == 200
+    assert lambda_chat.handler({"body": "not json"}, None)["statusCode"] == 400
+    assert lambda_chat.handler({"body": "{}"}, None)["statusCode"] == 400
+
+
+def test_lambda_serves_race_data_by_name_only(monkeypatch, tmp_path):
+    import base64
+    import gzip
+
+    from f1telemetry import lambda_chat
+
+    (tmp_path / "replay").mkdir()
+    (tmp_path / "replay" / "2025-24.json").write_text('{"laps": 58}')
+    (tmp_path / "secret.txt").write_text("no")
+    monkeypatch.setattr(lambda_chat, "DATA", tmp_path)
+
+    def get(name, enc=""):
+        ev = {"routeKey": "GET /data/{proxy+}", "pathParameters": {"proxy": name},
+              "headers": {"accept-encoding": enc}}  # fmt: skip
+        return lambda_chat.handler(ev, None)
+
+    r = get("replay/2025-24.json")
+    assert r["statusCode"] == 200 and json.loads(r["body"]) == {"laps": 58}
+    z = get("replay/2025-24.json", "gzip, br")
+    assert z["headers"]["Content-Encoding"] == "gzip"
+    assert json.loads(gzip.decompress(base64.b64decode(z["body"]))) == {"laps": 58}
+    for bad in ["secret.txt", "../secret.txt", "replay/../secret.txt", "replay/2025-25.json"]:
+        assert get(bad)["statusCode"] == 404
+
+
+def test_signed_in_site_holds_no_race_data(monkeypatch, tmp_path):
+    from f1telemetry.apps import dashboard as app
+
+    monkeypatch.setattr(app, "write_data", lambda d: d.mkdir(parents=True))
+    chat = {"api": "https://x.example/chat", "auth_domain": "https://a", "client_id": "c"}
+    site = app.build(tmp_path / "s", chat=chat)
+    assert not (site / "data").exists()
+    assert '"data_api": "https://x.example/data"' in (site / "config.js").read_text()
+    assert (app.build(tmp_path / "t") / "data").exists()

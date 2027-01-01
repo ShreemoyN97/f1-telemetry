@@ -1,5 +1,5 @@
 """M2, the upgrade check: did each team's declared performance parts make it quicker
-against the field, in the race and in qualifying? 2024 to 2026 round 3. Results in
+against the field, in the race and in qualifying? 2024 to 2026. Results in
 output/upgrades/.
 
     python scripts/upgrade_check.py
@@ -16,7 +16,7 @@ import pandas as pd
 from f1telemetry import upgradecheck, weekend
 
 OUT = Path("output/upgrades")
-LAST_2026_ROUND = 3
+LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done
 
 
 def _gap(a: pd.Series, b: pd.Series, seed: int = 0) -> tuple[float, list[float]]:

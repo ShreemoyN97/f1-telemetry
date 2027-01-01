@@ -7,19 +7,29 @@ const fmtLap = (ms) => ms == null ? "" : `${Math.floor(ms / 60000)}:${((ms % 600
 const fmtClock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); }
-
 // Where races come from: the local server's stream ("sse", f1t-dashboard serve), or files
-// played in the page ("files", the hosted site). Both send the same events.
+// played in the page ("files", the hosted site). Both send the same events. On the hosted
+// site the files come from the API, for signed-in users only (DATA).
 const MODE = (window.DASHBOARD || {}).mode || "sse";
+const DATA = (window.DASHBOARD || {}).data_api;
+const FILES = DATA || "data";
+
+async function getJSON(url) {
+  const signed = DATA && url.startsWith(DATA);
+  const r = await fetch(url, signed ? { headers: { Authorization: `Bearer ${idToken()}` } } : {});
+  if (signed && r.status === 401) { sessionStorage.removeItem("idToken"); showGate(); throw new Error("signed out"); }
+  if (!r.ok) throw new Error(url);
+  return r.json();
+}
+
 const api = {
-  races: () => (MODE === "files" ? getJSON("data/races.json") : getJSON("/api/races")),
+  races: () => (MODE === "files" ? getJSON(`${FILES}/races.json`) : getJSON("/api/races")),
   meta: async (ev) => {
     if (MODE !== "files") return getJSON(`/api/replay/${ev}/meta`);
-    state.full = await getJSON(`data/replay/${ev}.json`);
+    state.full = await getJSON(`${FILES}/replay/${ev}.json`);
     return state.full;
   },
-  weekend: (ev) => (MODE === "files" ? getJSON(`data/weekend/${ev}.json`) : getJSON(`/api/weekend/${ev}`)),
+  weekend: (ev) => (MODE === "files" ? getJSON(`${FILES}/weekend/${ev}.json`) : getJSON(`/api/weekend/${ev}`)),
   stream: (ev, speed, fromS) => (MODE === "files" ? new FilePlayer(state.full, +speed, fromS)
     : new EventSource(`/api/replay/${ev}/stream?speed=${speed}&from=${fromS}`)),
 };
@@ -277,31 +287,111 @@ function markdown(text) {
   return out.join("");
 }
 
-// Ask: the chat agent through the local server (/api/chat). Not on the hosted site yet.
+// Ask: the chat agent, through the local server (/api/chat) or, on the hosted site, the
+// agent's API behind Cognito sign-in (code flow with PKCE: no secret in the page).
 const chat = [];
+const CHAT = (window.DASHBOARD || {}).chat;
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const redirectUri = () => location.origin + "/";
+
+async function signIn() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const st = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  sessionStorage.setItem("pkce", JSON.stringify({ verifier, st }));
+  const q = new URLSearchParams({ response_type: "code", client_id: CHAT.client_id, redirect_uri: redirectUri(),
+    scope: "openid email", code_challenge_method: "S256", code_challenge: challenge, state: st });
+  location.assign(`${CHAT.auth_domain}/oauth2/authorize?${q}`);
+}
+
+async function finishSignIn() {
+  // back from Cognito with ?code=...&state=...: swap the code for tokens, then tidy the URL
+  const q = new URLSearchParams(location.search);
+  if (!CHAT || !q.get("code")) return;
+  const saved = JSON.parse(sessionStorage.getItem("pkce") || "{}");
+  history.replaceState(null, "", location.pathname);
+  if (q.get("state") !== saved.st) return;
+  const r = await fetch(`${CHAT.auth_domain}/oauth2/token`, { method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", client_id: CHAT.client_id,
+      code: q.get("code"), redirect_uri: redirectUri(), code_verifier: saved.verifier }) });
+  sessionStorage.removeItem("pkce");
+  if (!r.ok) return;
+  const t = await r.json();
+  sessionStorage.setItem("idToken", JSON.stringify({ token: t.id_token, until: Date.now() + (t.expires_in - 60) * 1000 }));
+}
+
+// The hosted site's front door: nothing loads until Cognito says who you are.
+function showGate() {
+  stop();
+  $("#gate").classList.remove("hidden");
+  $("#gateSignIn").onclick = signIn;
+}
+function signOut() {
+  sessionStorage.removeItem("idToken");
+  const q = new URLSearchParams({ client_id: CHAT.client_id, logout_uri: redirectUri() });
+  location.assign(`${CHAT.auth_domain}/logout?${q}`);
+}
+
+function openChat(open = true) {
+  $("#chatBox").classList.toggle("hidden", !open);
+  $("#chatOpen").classList.toggle("hidden", open);
+  if (open) $("#chatInput").focus();
+}
+$("#chatOpen").onclick = () => openChat(true);
+$("#chatClose").onclick = () => openChat(false);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") openChat(false); });
+
+function replayLap() {
+  // the leader's lap in the replay, so "right now" questions know where the race is
+  const laps = Object.values(state.rows).map((r) => r.lap || 0);
+  return laps.length ? Math.max(...laps) : 0;
+}
+
+function idToken() {
+  const t = JSON.parse(sessionStorage.getItem("idToken") || "null");
+  return t && t.until > Date.now() ? t.token : null;
+}
+
+async function askAgent(body) {
+  if (MODE !== "files") return fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  return fetch(CHAT.api, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken()}` }, body });
+}
 $("#chatForm").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("#chatInput").value.trim();
   if (!q) return;
   $("#chatInput").value = "";
   if (!chat.length) $("#chatLog").innerHTML = "";
-  const add = (cls, html) => { const d = document.createElement("div"); d.className = `msg ${cls}`; d.innerHTML = html; $("#chatLog").append(d); d.scrollIntoView({ block: "end" }); return d; };
+  const log = $("#chatLog");
+  const add = (cls, html) => { const d = document.createElement("div"); d.className = `msg ${cls}`; d.innerHTML = html; log.append(d); log.scrollTop = log.scrollHeight; return d; };
   add("user", esc(q));
-  if (MODE === "files") { add("bot", "Asking works on the laptop's server for now (f1t-dashboard serve); the hosted site will get it with sign-in."); return; }
+  if (MODE === "files" && !CHAT) { add("bot", "Asking is not switched on for this site."); return; }
+  if (MODE === "files" && !idToken()) {
+    const d = add("bot", 'Sign in to ask the agent. <button class="primary" type="button">Sign in</button>');
+    d.querySelector("button").onclick = signIn;
+    return;
+  }
   chat.push({ role: "user", content: q });
   const wait = add("bot", '<span class="muted">Thinking…</span>');
   try {
-    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: chat, event: $("#race").value }) });
+    const r = await askAgent(JSON.stringify({ messages: chat, event: $("#race").value, lap: replayLap() || undefined }));
+    if (r.status === 401) { sessionStorage.removeItem("idToken"); throw new Error("signed out: ask again to sign in"); }
     const a = await r.json();
     if (!r.ok) throw new Error(a.error || r.status);
     chat.push({ role: "assistant", content: a.answer });
     const tools = a.tools.map((t) => t.tool).join(", ");
     wait.innerHTML = `<div class="md">${markdown(a.answer)}</div>` + (tools ? `<div class="tools">Models used: ${esc(tools)}</div>` : "");
+    log.scrollTop = log.scrollHeight;
   } catch (err) {
     chat.pop();
     wait.innerHTML = `<span class="muted">Could not answer: ${esc(err.message)}</span>`;
   }
 };
 
-init();
+(async () => {
+  await finishSignIn();
+  if (DATA && !idToken()) { showGate(); return; }
+  if (DATA) { $("#signOut").classList.remove("hidden"); $("#signOut").onclick = signOut; }
+  init();
+})();

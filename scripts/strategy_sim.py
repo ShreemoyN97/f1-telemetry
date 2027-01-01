@@ -3,7 +3,7 @@ match what the front of the field did, and does its stop window hold their stops
 
     python scripts/strategy_sim.py
 
-For each dry race of 2020-25 and 2026 rounds 1-3, only earlier races feed it: M5's
+For each dry race of 2020-26, only earlier races feed it: M5's
 predicted wear (fitted on earlier seasons), compound offsets, pit loss and stint lengths
 from earlier races. Against it: the top ten finishers' most common number of stops and
 their first-stop laps. Results in output/strategy/.
@@ -21,7 +21,7 @@ from f1telemetry import pace, strategy, tyres
 
 OUT = Path("output/strategy")
 CURATED = Path("data/curated")
-LAST_2026_ROUND = 3
+LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done
 
 
 def main() -> None:

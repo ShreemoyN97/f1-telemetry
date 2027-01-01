@@ -16,7 +16,7 @@ VENV      ?= .venv
 PY        := $(VENV)/bin/python
 DATA_FILE  = data/$(subst :,-,$(SESSION)).parquet
 
-.PHONY: dev test lint fetch image up replay grafana down pace-data train-image train-docker \
+.PHONY: agent-push dev test lint fetch image up replay grafana down pace-data train-image train-docker \
 	train-push train-sagemaker
 
 dev:
@@ -109,3 +109,17 @@ grafana:
 
 down:
 	kind delete cluster --name $(CLUSTER)
+
+# The hosted chat agent's image (infra/aws/agent.tf): the agent code and the model outputs
+# it reads, for Lambda on arm64. Prints the tag to pass as -var agent_image_tag=.
+AGENT_TAG := $(shell git rev-parse --short HEAD)-$(shell date +%Y%m%d%H%M%S)
+agent-push:
+	.venv/bin/python -c "from f1telemetry import agent; agent.bundle('build/agent_bundle')" && \
+	.venv/bin/python -c "from pathlib import Path; from f1telemetry.apps import dashboard; dashboard.write_data(Path('build/agent_bundle/site_data'))" && \
+	acct=$$(aws sts get-caller-identity --query Account --output text) && \
+	registry=$$acct.dkr.ecr.$(AWS_REGION).amazonaws.com && \
+	aws ecr get-login-password --region $(AWS_REGION) | \
+	  docker login --username AWS --password-stdin $$registry && \
+	docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.agent \
+	  -t $$registry/f1-telemetry-agent:$(AGENT_TAG) --push . && \
+	echo "pushed f1-telemetry-agent:$(AGENT_TAG)"

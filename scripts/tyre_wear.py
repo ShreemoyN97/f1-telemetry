@@ -3,7 +3,7 @@ before the race, and score that season by season. Results in output/tyres/.
 
     python scripts/tyre_wear.py
 
-2026 is scored on rounds 1-3 only (4-23 stay untouched for the feedback loop). Small
+2026 is scored on every round (4-23 were held back until the 2026 test ended). Small
 fits, so this runs on the laptop.
 """
 
@@ -18,7 +18,7 @@ import pandas as pd
 from f1telemetry import tyres
 
 OUT = Path("output/tyres")
-LAST_2026_ROUND = 3
+LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done
 
 
 def main() -> None:

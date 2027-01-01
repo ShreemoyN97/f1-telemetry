@@ -4,7 +4,7 @@ session) to output/weekend/.
 
     python scripts/weekend_pace.py
 
-2026 is scored on rounds 1-3 only: rounds 4-23 stay untouched for the feedback loop.
+2026 is scored on every round (rounds 4-23 were held back until the 2026 test ended).
 Small fits (one ridge per snapshot type and season), so this runs on the laptop.
 """
 
@@ -20,7 +20,7 @@ from f1telemetry import weekend
 
 OUT = Path("output/weekend")
 TABLE = Path("data/features/pace_laps.parquet")
-LAST_2026_ROUND = 3
+LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done
 ORDER = ["before", "FP1", "FP2", "FP3", "Q"]
 SPRINT = ["sprint:before", "sprint:FP1", "sprint:SQ", "sprint:SS", "sprint:S", "sprint:Q"]
 

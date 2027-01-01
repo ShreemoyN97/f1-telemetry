@@ -37,7 +37,7 @@ QUESTIONS = [
     ("How did McLaren's predicted race pace at Australia 2026 change through the weekend?",
      {"weekend_pace"}, ["0.756", "0.032"]),
     ("How often does the strategy model pick the right number of stops?",
-     {"model_accuracy", "strategy"}, ["41", "67"]),
+     {"model_accuracy", "strategy"}, ["41", "65"]),
     ("Which driver was hardest for the lap model at Las Vegas 2026?", {"lap_model"}, ["ALO"]),
     # no answer in the models: the agent should say so
     ("What is the weather forecast for the next race?", set(), []),

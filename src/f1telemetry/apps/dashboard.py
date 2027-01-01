@@ -75,12 +75,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            history = [m for m in body["messages"] if m.get("role") in ("user", "assistant")]
-            if body.get("event") and history:
-                last = history[-1]
-                note = f"\n\n(Race picked in the dashboard: {body['event']})"
-                history[-1] = {**last, "content": last["content"] + note}
-            return self._json(agent.ask(history[-20:]))
+            return self._json(agent.ask_page(body))
         except Exception as e:  # Bedrock refusals and bad requests go back to the page
             return self._json({"error": f"{type(e).__name__}: {str(e)[:300]}"}, 502)
 
@@ -141,16 +136,33 @@ class Handler(BaseHTTPRequestHandler):
 SITE = Path("output/dashboard/site")
 
 
-def build(site: Path = SITE) -> Path:
-    """The site as static files for Amplify: the page, set to play races from files, and
-    each prepared race with its weekend's model outputs."""
+def build(site: Path = SITE, chat: dict | None = None) -> Path:
+    """The site as static files for Amplify: the page, set to play races from files.
+    chat: the hosted API and sign-in (api, auth_domain, client_id, from infra/aws/agent.tf's
+    outputs). With it the page signs in first and fetches each race from the API, which
+    serves write_data's files from the agent's image, so the site holds no data. Without
+    it the race files go in the site itself, for a local preview or a password-locked
+    site."""
     import shutil
 
     if site.exists():
         shutil.rmtree(site)
     shutil.copytree(STATIC, site)
-    (site / "config.js").write_text('window.DASHBOARD = { mode: "files" };\n')
-    data = site / "data"
+    config = {"mode": "files"}
+    if chat:
+        config |= {"chat": chat, "data_api": chat["api"].removesuffix("/chat") + "/data"}
+    else:
+        write_data(site / "data")
+    (site / "config.js").write_text(f"window.DASHBOARD = {json.dumps(config)};\n")
+    return site
+
+
+def write_data(data: Path) -> Path:
+    """Each prepared race's replay and its weekend's model outputs, as the page reads them."""
+    import shutil
+
+    if data.exists():
+        shutil.rmtree(data)
     (data / "replay").mkdir(parents=True)
     (data / "weekend").mkdir()
     races = dashboard.races()
@@ -160,12 +172,13 @@ def build(site: Path = SITE) -> Path:
         (data / "weekend" / f"{r['event']}.json").write_text(
             json.dumps(dashboard.weekend(r["event"]), default=str)
         )
-    return site
+    return data
 
 
-def deploy(app_id: str, branch: str = "main") -> str:
-    """Upload the built site to Amplify as a zip. Refused while the branch has no password,
-    so race data never sits on an open URL."""
+def deploy(app_id: str, branch: str = "main", chat: dict | None = None) -> str:
+    """Upload the built site to Amplify as a zip. With chat the site holds only the page,
+    and the data needs a signed-in user; without it the race files are in the site, so the
+    upload is refused while the branch has no password."""
     import io
     import urllib.request
     import zipfile
@@ -175,12 +188,16 @@ def deploy(app_id: str, branch: str = "main") -> str:
     amplify = boto3.client("amplify")
     b = amplify.get_branch(appId=app_id, branchName=branch)["branch"]
     app = amplify.get_app(appId=app_id)["app"]
-    if not (b.get("enableBasicAuth") or app.get("enableBasicAuth")):
+    locked = b.get("enableBasicAuth") or app.get("enableBasicAuth")
+    if not (chat or locked):
         raise SystemExit(
-            "The branch is open to anyone: turn on a password in Amplify's console "
-            "(Hosting > Access control) first. Nothing was uploaded."
+            "Without --chat-api the race files go in the site, and the branch is open to "
+            "anyone: pass the sign-in settings, or turn on a password in Amplify's console "
+            "(Hosting > Access control). Nothing was uploaded."
         )
-    site = build()
+    site = build(chat=chat)
+    if not locked and (site / "data").exists():
+        raise SystemExit("The site holds race files and has no password. Nothing was uploaded.")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(site.rglob("*")):
@@ -220,6 +237,9 @@ def main() -> None:
     sub.add_parser("build")
     dp = sub.add_parser("deploy")
     dp.add_argument("--app-id", required=True)
+    dp.add_argument("--chat-api", help="the hosted agent: terraform output chat_api_url")
+    dp.add_argument("--auth-domain", help="terraform output chat_auth_domain")
+    dp.add_argument("--client-id", help="terraform output chat_client_id")
     args = ap.parse_args()
     if args.action == "prepare":
         for e in args.events:
@@ -227,7 +247,11 @@ def main() -> None:
     elif args.action == "build":
         print(build())
     elif args.action == "deploy":
-        print(deploy(args.app_id))
+        chat = None
+        if args.chat_api:
+            chat = {"api": args.chat_api, "auth_domain": args.auth_domain,
+                    "client_id": args.client_id}  # fmt: skip
+        print(deploy(args.app_id, chat=chat))
     else:
         print(f"dashboard on http://localhost:{args.port}")
         ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
