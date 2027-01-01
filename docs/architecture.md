@@ -66,26 +66,26 @@ flowchart TB
     auth["Sign-in (Cognito)"]
   end
   subgraph Serve["Serving"]
-    push["Live push (API Gateway WebSocket) — new"]
+    push["Live push (API Gateway WebSocket), new"]
     api["Race data API (API Gateway + Lambda)"]
   end
   subgraph Models["Models"]
     m8["Live lap model M8 (Fargate)"]
-    wk["Weekend models M1–M7, M9 (Fargate spot)"]
+    wk["Weekend models M1-M7, M9 (Fargate spot)"]
   end
   subgraph Store["Storage"]
-    ddb["Live state (DynamoDB, TTL) — new"]
+    ddb["Live state (DynamoDB, TTL), new"]
     s3["S3: raw, archive, curated, features, outputs"]
   end
   subgraph Proc["Processing"]
-    sp["Stream processor (Fargate) — new"]
-    fh["Archive (Data Firehose) — new"]
-    glue["Curate (Glue Spark) — moved"]
+    sp["Stream processor (Fargate), new"]
+    fh["Archive (Data Firehose), new"]
+    glue["Curate (Glue Spark), moved"]
   end
   subgraph Ingest["Ingestion"]
-    li["Live ingestor (Fargate) — new"]
-    msk["Event stream (MSK Serverless) — new"]
-    sched["Scheduled pulls (EventBridge Scheduler) — moved"]
+    li["Live ingestor (Fargate), new"]
+    msk["Event stream (MSK Serverless), new"]
+    sched["Scheduled pulls (EventBridge Scheduler), moved"]
   end
   live["F1 live timing"]
   batch["Results, documents, weather"]
