@@ -11,3 +11,5 @@ Short records of why each choice was made, each citing the public documentation 
 | [0005](0005-tuned-pace-models.md) | Tuned pace models, no practice stand-in for wet qualifying, training on Fargate |
 | [0006](0006-team-and-teammate-features.md) | A team-level model, and the teammate's laps in the in-race model |
 | [0007](0007-scoring-2026.md) | Scoring 2026: track figures as known, a rules era, battery use as clipping |
+| [0008](0008-field-now-and-sectors.md) | The field right now, and predicting each sector: in-race step 13 |
+| [0009](0009-race-weekend-models.md) | The race weekend models M1-M9, the 2026 feedback loop, synthetic laps and pretrained models |

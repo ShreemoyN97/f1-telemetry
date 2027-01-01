@@ -1,0 +1,21 @@
+# Synthetic-data image: the MOSTLY AI SDK in local mode (CPU PyTorch) beside the
+# f1telemetry package, run on Fargate like the training image (apps/fargate.py, job
+# "synth"). Training and generation run inside the task: no data goes to MOSTLY AI.
+# The heavy libraries come first so a code change rebuilds only the last layer.
+FROM python:3.12-slim
+RUN pip install --no-cache-dir torch==2.14.* torchvision==0.29.* torchaudio==2.11.* \
+        --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir "mostlyai==6.3.2" "mostlyai-engine==2.8.2" \
+        "mostlyai-qa==1.10.12" fastapi uvicorn joblib "networkx<4" openpyxl \
+        python-multipart "s3fs==2026.9.0" "fsspec==2026.9.0" "smart-open[s3]" sqlalchemy \
+        "sshtunnel<0.6" filelock "cloudpathlib[s3]" xlsxwriter scikit-learn boto3
+# The SDK's "local" extra also pulls Google Cloud and Azure storage helpers whose
+# versions conflict; this image only reads files it is given, so they are left out.
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip install --no-cache-dir ".[model,aws]"
+ENV PYTHONUNBUFFERED=1
+WORKDIR /opt/ml
+ENTRYPOINT []
+CMD ["python", "-m", "f1telemetry.apps.fargate", "task"]

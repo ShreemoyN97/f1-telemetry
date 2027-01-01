@@ -52,10 +52,15 @@ def task() -> None:
     data.mkdir(parents=True, exist_ok=True)
     config.mkdir(parents=True, exist_ok=True)
     bucket, key = _s3_parts(os.environ["TABLE_S3"])
-    s3.download_file(bucket, key, str(data / pace.TABLE))
-    (config / "hyperparameters.json").write_text(os.environ["HYPERPARAMETERS"])
-
-    pace.main(["train"])  # its defaults are the folders above
+    settings = json.loads(os.environ["HYPERPARAMETERS"])
+    if settings.get("job") == "trackgeo":
+        _trackgeo(s3, bucket, key, settings["layouts"])
+    elif settings.get("job") == "synth":
+        _synth(s3, bucket, key, int(settings.get("minutes", 30)))
+    else:
+        s3.download_file(bucket, key, str(data / pace.TABLE))
+        (config / "hyperparameters.json").write_text(os.environ["HYPERPARAMETERS"])
+        pace.main(["train"])  # its defaults are the folders above
 
     out_bucket, prefix = _s3_parts(os.environ["OUTPUT_S3"].rstrip("/") + "/")
     for archive, folder in (("model.tar.gz", "model"), ("output.tar.gz", "output/data")):
@@ -65,6 +70,48 @@ def task() -> None:
                 tar.add(item, arcname=item.name)
         s3.upload_file(str(path), out_bucket, prefix + archive)
     print("uploaded", f"s3://{out_bucket}/{prefix}", flush=True)
+
+
+def _trackgeo(s3, bucket: str, key: str, layouts: list[str]) -> None:
+    """Fit these layouts onto the map (f1telemetry.trackgeo), from the prepared jobs
+    in TABLE_S3, leaving track_geo and layout_fits where the archives are made from."""
+    import pickle
+
+    from f1telemetry.trackgeo import fit_layouts
+
+    local = OPT_ML / "input/data/train/trackgeo.pkl"
+    s3.download_file(bucket, key, str(local))
+    jobs = [j for j in pickle.loads(local.read_bytes()) if j["layout_id"] in layouts]
+    points, fits = fit_layouts(jobs)
+    for folder in (OPT_ML / "model", OPT_ML / "output/data"):
+        folder.mkdir(parents=True, exist_ok=True)
+    points.to_parquet(OPT_ML / "output/data/track_geo.parquet", index=False)
+    fits.to_parquet(OPT_ML / "model/layout_fits.parquet", index=False)
+
+
+def _synth(s3, bucket: str, key: str, minutes: int) -> None:
+    """Train a MOSTLY AI generator (local mode, in this task) on the real runs and laps
+    next to TABLE_S3 (runs.parquet, laps.parquet) and write the planned runs
+    (plan.parquet): syn_runs.parquet, syn_laps.parquet and the accuracy figures."""
+    import pandas as pd
+
+    from f1telemetry import synthetic
+
+    folder = OPT_ML / "input/data/train"
+    folder.mkdir(parents=True, exist_ok=True)
+    prefix = key.rsplit("/", 1)[0]
+    tables = {}
+    for name in ("runs", "laps", "plan"):
+        s3.download_file(bucket, f"{prefix}/{name}.parquet", str(folder / f"{name}.parquet"))
+        tables[name] = pd.read_parquet(folder / f"{name}.parquet")
+    runs, laps, accuracy = synthetic.train_generate(
+        tables["runs"], tables["laps"], tables["plan"], minutes
+    )
+    for out in (OPT_ML / "model", OPT_ML / "output/data"):
+        out.mkdir(parents=True, exist_ok=True)
+    runs.to_parquet(OPT_ML / "output/data/syn_runs.parquet", index=False)
+    laps.to_parquet(OPT_ML / "output/data/syn_laps.parquet", index=False)
+    (OPT_ML / "model/accuracy.json").write_text(json.dumps(accuracy, default=str))
 
 
 class Fargate:

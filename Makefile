@@ -63,6 +63,25 @@ train-push:
 	  -t $$registry/f1-telemetry-train:$(TRAIN_TAG) --push . && \
 	echo "pushed f1-telemetry-train:$(TRAIN_TAG)"
 
+synth-push:
+	acct=$$(aws sts get-caller-identity --query Account --output text) && \
+	registry=$$acct.dkr.ecr.$(AWS_REGION).amazonaws.com && \
+	aws ecr get-login-password --region $(AWS_REGION) | \
+	  docker login --username AWS --password-stdin $$registry && \
+	docker buildx build --platform linux/amd64 --provenance=false -f Dockerfile.synth \
+	  -t $$registry/f1-telemetry-train:synth-$(TRAIN_TAG) --push . && \
+	echo "pushed f1-telemetry-train:synth-$(TRAIN_TAG)"
+
+# The experiment image with AWS's open-source models (Dockerfile.automl).
+automl-push:
+	acct=$$(aws sts get-caller-identity --query Account --output text) && \
+	registry=$$acct.dkr.ecr.$(AWS_REGION).amazonaws.com && \
+	aws ecr get-login-password --region $(AWS_REGION) | \
+	  docker login --username AWS --password-stdin $$registry && \
+	docker buildx build --platform linux/amd64 --provenance=false -f Dockerfile.automl \
+	  -t $$registry/f1-telemetry-train:automl-$(TRAIN_TAG) --push . && \
+	echo "pushed f1-telemetry-train:automl-$(TRAIN_TAG)"
+
 train-sagemaker:
 	$(VENV)/bin/f1t-sagemaker train --image-tag $(TRAIN_TAG) --features $(FEATURES) \
 	  --test-seasons $(TEST_SEASONS) --wait

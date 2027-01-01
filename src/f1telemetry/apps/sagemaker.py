@@ -92,6 +92,18 @@ def hyperparameters(args: argparse.Namespace) -> dict[str, str]:
     values = {"features": args.features, "test_seasons": args.test_seasons or ""}
     if getattr(args, "train_on", None):
         values["train_on"] = args.train_on
+    if getattr(args, "target", None):
+        values["target"] = args.target  # "sectors": predict each sector and add them up
+    if getattr(args, "era_weight", None):
+        values["era_weight"] = str(args.era_weight)
+    if getattr(args, "anchor", None):
+        values["anchor"] = args.anchor  # M4's estimate as the anchor
+    if getattr(args, "model_kind", None):
+        values["model_kind"] = args.model_kind  # an experiment: f1telemetry.foundation
+    if getattr(args, "synthetic_share", None):
+        values["synthetic_share"] = str(args.synthetic_share)  # synthetic laps' total weight
+    if getattr(args, "test_rounds", None):
+        values["test_rounds"] = str(args.test_rounds)  # only these rounds of the seasons
     for key in MODEL_PARAMS:
         value = getattr(args, key, None)
         if value is not None:
@@ -238,7 +250,9 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--image-tag", required=True, help="tag pushed by make train-push")
     t.add_argument("--data", default=f"data/features/{TABLE}")
     t.add_argument(
-        "--features", default="in_race_context_shape_rel_street_upg_mate", choices=FEATURE_NAMES
+        "--features",
+        default="in_race_context_shape_rel_street_upg_mate_field",
+        choices=FEATURE_NAMES,
     )
     t.add_argument("--train-on", choices=["clean", "clean_racing"])
     t.add_argument("--job-name", help="default: f1t-pace-<feature set>-<UTC time>")

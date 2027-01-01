@@ -119,6 +119,13 @@ def test_train_writes_model_and_scores(tmp_path):
     for col in FEATURE_SETS[DEFAULT_FEATURES["in_race"]]:
         if col not in laps:
             laps[col] = 0.0
+    # It predicts each sector (decision 0008): three equal sectors of every lap.
+    for k in (1, 2, 3):
+        laps[f"share_s{k}"] = 1 / 3
+        laps[f"sector{k}_ms"] = laps["lap_time_ms"] / 3
+        laps[f"s{k}_ratio"] = laps["ratio"]
+        laps[f"last_s{k}_ratio"] = laps["last_ratio"]
+        laps[f"stint_median_s{k}_ratio"] = laps["stint_median_ratio"]
     laps.to_parquet(data)
     main(
         [
@@ -139,6 +146,7 @@ def test_train_writes_model_and_scores(tmp_path):
     )
     meta = json.loads((tmp_path / "model" / "model.json").read_text())
     assert meta["trained_on"]["races"] == 12 and meta["params"]["max_iter"] == 20
+    assert meta["target"].startswith("each sector")
     assert (tmp_path / "model" / "model.joblib").exists()
     assert (tmp_path / "out" / "scores_by_race.csv").exists()
 
@@ -290,3 +298,83 @@ def test_rules_era():
     from f1telemetry.pace import rules_era
 
     assert rules_era(pd.Series([2018, 2021, 2022, 2025, 2026])).tolist() == [0, 0, 1, 1, 2]
+
+
+def test_last_lap_anchored_learns_the_change_from_the_last_lap():
+    import numpy as np
+
+    from f1telemetry.pace import LastLapAnchored
+
+    class Mean:
+        def fit(self, X, y):
+            self.value = float(y.mean())
+            return self
+
+        def predict(self, X):
+            return np.full(len(X), self.value)
+
+    X = pd.DataFrame({"last_any_ratio": [1.2, 1.3, np.nan], "field_recent_ratio": [1.0, 1.0, 1.25]})
+    y = pd.Series([1.2 * 0.99, 1.3 * 0.99, 1.25 * 0.99])  # each lap 1% quicker than the last
+    model = LastLapAnchored(Mean()).fit(X, y)
+    assert model.predict(X) == pytest.approx(y.to_numpy())
+
+
+def test_wet_laps_are_chosen_lap_by_lap_from_tyres_and_rain():
+    from f1telemetry.pace import wet_lap
+
+    laps = pd.DataFrame(
+        {"wet_compound": [0.0, 1.0, 0.0, 2.0], "rain_station": [0.0, 0.0, 1.0, 1.0]}
+    )
+    assert wet_lap(laps).tolist() == [False, True, True, True]
+
+
+def test_live_correction_uses_only_finished_laps():
+    from f1telemetry.pace import live_correct
+
+    p = pd.DataFrame(
+        {
+            "season": 2026,
+            "round": 1,
+            "driver": "AAA",
+            "lap_number": range(1, 9),
+            "lap_time_ms": [91000.0] * 8,
+            "model_ms": [90000.0] * 8,
+            "clean": True,
+        }
+    )
+    fixed = live_correct(p, shrink=0.5, window=10, min_laps=3)
+    assert (fixed.iloc[:3] == 90000.0).all()  # fewer than three laps finished
+    assert fixed.iloc[3] == 90500.0  # half the 1 s miss on laps 1-3
+
+
+def test_synthetic_share_sets_the_synthetic_laps_total_weight():
+    np = pytest.importorskip("numpy")
+    from f1telemetry import pace
+
+    seen = []
+
+    class Recorder:
+        def fit(self, X, y, sample_weight=None):
+            seen.append(sample_weight)
+            return self
+
+        def predict(self, X):
+            return np.ones(len(X))
+
+    base = {"x": 1.0, "ratio": 1.0, "last_ratio": 1.0, "stint_median_ratio": 1.0,
+            "anchor": 1.0, "clean": True, "clean_racing": True, "event": "e",
+            "lap_condition": "clear_air", "lap_time_ms": 9e4, "reference_ms": 9e4}  # fmt: skip
+    rows = [
+        {**base, "season": 2025, "round": r, "driver": "AAA", "lap_number": 1} for r in range(1, 6)
+    ]
+    rows += [{**base, "season": 2026, "round": r, "driver": "AAA", "lap_number": n}
+             for r in (1, 2) for n in (1, 2)]  # fmt: skip
+    rows += [{**base, "season": 2026, "round": 0, "driver": f"SYN-{d}", "lap_number": n}
+             for d in ("AAA", "BBB") for n in range(1, 11)]  # fmt: skip
+    laps = pd.DataFrame(rows)
+    pace.walk_forward(
+        laps, ["x"], [2026], Recorder, min_train_races=1, test_rounds=[2], synthetic_share=0.5
+    )
+    w = seen[-1]
+    # Before 2026 round 2: two real 2026 laps; the 20 synthetic laps weigh 0.5 x 2 in all.
+    assert np.isclose(w[w != 1.0].sum(), 1.0) and (w != 1.0).sum() == 20

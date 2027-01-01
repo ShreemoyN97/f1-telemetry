@@ -224,7 +224,19 @@ STEPS = [
         "in_race_context_shape_rel_street_upg_mate",
         "clean_racing",
     ),
+    (
+        13,
+        "in_race",
+        "Field now, by sector",
+        "What the field's laps and sectors show over the last five minutes, against earlier "
+        "in each car's stint; each sector predicted on its own, with its own wind, and the "
+        "three added up (decision 0008)",
+        "in_race_context_shape_rel_street_upg_mate_field",
+        "clean_racing",
+    ),
 ]
+# Steps that predict each sector and add them up, not the lap (apps/pace.py --target).
+SECTOR_STEPS = {("in_race", 13)}
 
 
 # Runs at a time, each on 2 threads: 2 leaves half of an 8-core laptop free.
@@ -441,15 +453,17 @@ def run(step, period):
         str(work / "output"),
     ]
     env = {**os.environ, "OMP_NUM_THREADS": "2"}
+    params = step_params(order)
+    if (model, order) in SECTOR_STEPS:
+        params["target"] = "sectors"
     if (work / "output" / "scores_by_race.csv").exists():
         pass  # finished runs are kept
     elif BACKEND in CLOUD_JOBS:
-        run_cloud(work, features, train_on, period, tag, params=step_params(order))
+        run_cloud(work, features, train_on, period, tag, params=params)
     else:
-        for key, value in step_params(order).items():
+        for key, value in params.items():
             cmd += [f"--{key.replace('_', '-')}", str(value)]
         subprocess.run(cmd, check=True, capture_output=True, env=env)
-    metrics = json.loads((work / "model" / "model.json").read_text())["walk_forward"]
     base = {
         "model": model,
         "order": order,
@@ -459,6 +473,12 @@ def run(step, period):
         "train_on": train_on,
         "period": period,
     }
+    return results(work, base, tag)
+
+
+def results(work, base, tag):
+    """A finished run's summary, scores by lap condition and scores by race."""
+    metrics = json.loads((work / "model" / "model.json").read_text())["walk_forward"]
     summary = {
         **base,
         **{
@@ -502,15 +522,43 @@ def run(step, period):
     return summary, conditions, races
 
 
+# 2026, scored once (decision 0007) by `experiments.py holdout`: the chosen version of
+# each model, with the battery layer as declared before the run. Shown beside the
+# ladder, never re-run by it.
+HOLDOUT = {"pre_race": "pre_race-10_energy-2026", "in_race": "in_race-12_energy-2026"}
+
+
+def holdout():
+    found = []
+    for model, run_name in HOLDOUT.items():
+        work = OUT / "experiments" / "holdout" / run_name
+        if not (work / "model" / "model.json").exists():
+            continue
+        order = int(run_name.split("-")[1].split("_")[0])
+        s = next(x for x in STEPS if (x[1], x[0]) == (model, order))
+        base = {
+            "model": model,
+            "order": order,
+            "step": s[2],
+            "decision": s[3] + " Scored once on 2026, with the battery layer.",
+            "features": s[4] + "_energy",
+            "train_on": s[5],
+            "period": "2026",
+        }
+        found.append(results(work, base, run_name))
+    return found
+
+
 def main():
     jobs = [(s, p) for s in STEPS for p in PERIODS]
     with ThreadPoolExecutor(JOBS) as pool:
-        results = list(pool.map(lambda j: run(*j), jobs))
-    rows = [r[0] for r in results]
+        done = list(pool.map(lambda j: run(*j), jobs))
+    done += holdout()
+    rows = [r[0] for r in done]
     out = {
         "rows": rows,
-        "conditions": [c for r in results for c in r[1]],
-        "races": [x for r in results for x in r[2]],
+        "conditions": [c for r in done for c in r[1]],
+        "races": [x for r in done for x in r[2]],
         "meta": [
             {
                 "label": "decision_ladder.py",
@@ -520,7 +568,8 @@ def main():
             },
             {
                 "label": "Input",
-                "value": "data/features/pace_laps.parquet (2018-26 races; scored on 2020-25 only)",
+                "value": "data/features/pace_laps.parquet (2018-26 races): the ladder scored on "
+                "2020-25, the chosen versions once on 2026",
             },
             {"label": "Run at", "value": datetime.now(UTC).isoformat(timespec="seconds")},
         ],

@@ -13,6 +13,7 @@ the way it would be used during a season.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from f1telemetry import cars, energy, specs, teams, upgrades
+from f1telemetry import cars, energy, energymap, puparts, sectors, specs, teams, upgrades
+from f1telemetry import weather as weather_report
 
 # Pirelli's dry compounds from hardest to softest across 2018-2026. The three a weekend
 # uses are ranked among themselves, so a 2018 "supersoft" and a 2021 "soft" both become
@@ -96,7 +98,22 @@ TAGS = [
     "clear_racing",
     "lap_condition",
 ]
-TRAIN_ON = ("clean", "clean_racing")  # which laps to learn from; scoring is always on clean
+# Which laps to learn from; the headline score is always on clean laps. clean_racing_wet
+# adds the wet laps (wet_clean), so a model can learn wet pace too; wet_clean alone makes
+# a model of wet laps only.
+TRAIN_ON = ("clean", "clean_racing", "clean_racing_wet", "wet_clean")
+WET_MAX_RATIO = 1.5  # wet laps run 108-135% of pole (5th to 95th percentile)
+WET_FEATURES = [
+    "wet_compound",  # 0 dry tyres, 1 intermediates, 2 full wets
+    "rain_station",  # F1's trackside station says it is raining (1) or not (0)
+    "last_any_ratio",  # the driver's last green racing lap, dry or wet
+    "rain_mm",
+    "rain_30min_mm",  # rain lately: a track stays wet after it stops
+    "rain_60min_mm",
+    "field_wet_share",  # the field's laps in the last five minutes on intermediates or wets
+    "field_full_wet_share",  # and on full wets: how wet, not only whether
+    "field_lap_change",  # the field's laps against their lap before: drying or wetter
+]
 ANCHOR_FALLBACK = 1.07  # typical race pace against pole, for a weekend with no long runs
 FEATURE_SETS = {
     "pre_race": PRE_RACE,
@@ -123,6 +140,18 @@ FEATURE_SETS |= {
 #           teammate's laps already finished in this race (teams.py)
 #   _energy battery use, seen as clipping (energy.py): the team's in qualifying; in-race
 #           sets also get the driver's on earlier laps of the race
+#   _ers    battery use in depth (energymap.py, puparts.py): each driver's battery age and
+#           this weekend's new power-unit parts (FIA), the track's energy limits (2026 on);
+#           in-race sets also get the driver's lift and coast, clipping and deployment on
+#           the previous lap and how they trend through the stint
+#   _wx     the detailed weather (weather.py): rain, cloud and sunshine from 15-minute
+#           models, and the trackside wind resolved along the lap and each sector
+#   _field  what the field shows right now (sectors.py): how its laps and each sector are
+#           running against earlier in each car's stint, over the last five minutes
+#   _field2 the same drift over the last two minutes, beside the five-minute figures
+#   _wet    for learning wet laps too: tyre type, rain, and the driver's last lap dry or wet
+#   _m4     the weekend pace update (weekend.py): each team's race pace against the field
+#           and the field's race pace, estimated after the weekend's last session
 RELATIVE = ["team_quali_z", "driver_quali_z"]
 CIRCUIT = ["street_circuit"]
 STREET = {"permanent": 0.0, "semi_street": 1.0, "street": 2.0}
@@ -136,30 +165,45 @@ LAYERS = {
     "team": teams.LAP_FEATURES,
     "mate": teams.MATE_RATING,  # in-race sets also get teams.MATE_LIVE: see feature_set
     "energy": energy.QUALI_FEATURES,  # in-race sets also get energy.RACE_FEATURES
+    "ers": puparts.BATTERY_FEATURES + puparts.ENERGY_RULES,  # in-race: + energymap.LIVE
+    "wx": weather_report.LAP_FEATURES,
+    "field": sectors.FIELD_FEATURES,
+    "field2": sectors.FIELD_SHORT,
+    "wet": WET_FEATURES,
+    "m4": ["m4_team_delta", "m4_field_ratio"],  # weekend.LAP_FEATURES
 }
 
 
 def layer_names(base: list[str]) -> list[str]:
     """Every feature-set name: each base name with any of the layers, in LAYERS order,
     at most one of _cars and _shape."""
-    names = []
-    for name in base:
-        for car in ("", "_cars", "_shape"):
-            for rel in ("", "_rel"):
-                for street in ("", "_street"):
-                    for upg in ("", "_upg"):
-                        for spec in ("", "_specs"):
-                            for team in ("", "_team"):
-                                for mate in ("", "_mate"):
-                                    for en in ("", "_energy"):
-                                        names.append(
-                                            f"{name}{car}{rel}{street}{upg}{spec}{team}{mate}{en}"
-                                        )
-    return names
+    options = [
+        ("", "_cars", "_shape"),
+        ("", "_rel"),
+        ("", "_street"),
+        ("", "_upg"),
+        ("", "_specs"),
+        ("", "_team"),
+        ("", "_mate"),
+        ("", "_energy"),
+        ("", "_ers"),
+        ("", "_wx"),
+        ("", "_field"),
+        ("", "_field2"),
+        ("", "_wet"),
+        ("", "_m4"),
+    ]
+    return [name + "".join(parts) for name in base for parts in itertools.product(*options)]
 
 
 def feature_set(name: str) -> list[str]:
     for suffix in (
+        "_m4",
+        "_wet",
+        "_field2",
+        "_field",
+        "_wx",
+        "_ers",
         "_energy",
         "_mate",
         "_team",
@@ -174,9 +218,11 @@ def feature_set(name: str) -> list[str]:
             layer = LAYERS[suffix[1:]]
             if suffix == "_mate" and name.startswith("in_race"):
                 layer = [*layer, *teams.MATE_LIVE]  # the race so far: in-race only
+            if suffix == "_ers" and name.startswith("in_race"):
+                layer = [*layer, *energymap.LIVE]
             if suffix == "_energy" and name.startswith("in_race"):
                 layer = [*layer, *energy.RACE_FEATURES]
-            return [*feature_set(name.removesuffix(suffix)), *layer]
+            return list(dict.fromkeys([*feature_set(name.removesuffix(suffix)), *layer]))
     return FEATURE_SETS[name]
 
 
@@ -360,6 +406,10 @@ def _history(laps: pd.DataFrame) -> pd.DataFrame:
         lambda s: s.shift().ffill()
     )
     laps["laps_since_clean"] = laps["lap_number"] - last_clean_lap
+    if "wet_clean" in laps:
+        racing = laps["ratio"].where(laps["clean"] | laps["wet_clean"])
+        by = racing.groupby([laps["session_id"], laps["driver"]])
+        laps["last_any_ratio"] = by.transform(lambda s: s.shift().ffill())
     return laps
 
 
@@ -478,10 +528,34 @@ def build_laps(curated: str | Path) -> pd.DataFrame:
     # Clean laps that also show the car's own pace: not a restart, not stuck in traffic,
     # not lapping or being lapped (tags.clear_racing).
     laps["clean_racing"] = laps["clean"] & laps["clear_racing"]
+    # Wet laps: green, no pit, timed, on wet tyres or in rain, and within WET_MAX_RATIO.
+    wet_tyre = laps["compound"].isin(WET_COMPOUNDS)
+    raining = laps["rainfall"].fillna(False).astype(bool)
+    laps["wet_compound"] = laps["compound"].map({"INTERMEDIATE": 1.0, "WET": 2.0}).fillna(0.0)
+    laps["rain_station"] = raining.astype(float)
+    laps["wet_clean"] = (
+        (laps["track_status"] == GREEN)
+        & laps["pit_in_ms"].isna()
+        & laps["pit_out_ms"].isna()
+        & (laps["lap_number"] > 1)
+        & ~laps["deleted"].fillna(False).astype(bool)
+        & laps["is_accurate"].fillna(False).astype(bool)
+        & (wet_tyre | raining)
+        & laps["ratio"].between(0.95, WET_MAX_RATIO)
+    )
+    laps["clean_racing_wet"] = laps["clean_racing"] | laps["wet_clean"]
     laps = _history(laps)
+    laps = sectors.add_sector_ratios(laps, sectors.sector_shares(curated))
+    laps = sectors.add_field(laps)
     laps = teams.add_to_laps(laps)
     laps = teams.add_teammates(laps)
     laps = energy.add_energy(laps, curated)
+    laps = energymap.add_to_laps(laps, curated)
+    laps = puparts.add_to_laps(laps, curated)
+    laps = weather_report.add_lap_weather(laps, curated)
+    from f1telemetry import weekend  # imports this module
+
+    laps = weekend.add_to_laps(laps, curated)
     return laps.sort_values(["season", "round", "driver", "lap_number"]).reset_index(drop=True)
 
 
@@ -500,6 +574,28 @@ def default_model(**params: Any):
     return HistGradientBoostingRegressor(loss="absolute_error", **settings)
 
 
+class LastLapAnchored:
+    """Wraps a model to learn each lap against the driver's last lap, dry or wet
+    (last_any_ratio; else the field's recent pace; else ANCHOR_FALLBACK): in the wet,
+    where pace runs far from any dry reference but changes slowly, what is left to learn
+    is the change from one lap to the next (apps/pace.py --target vs_last_lap)."""
+
+    def __init__(self, model: Any):
+        self.model = model
+
+    @staticmethod
+    def base(X: pd.DataFrame) -> np.ndarray:
+        last = X["last_any_ratio"].fillna(X["field_recent_ratio"]).fillna(ANCHOR_FALLBACK)
+        return last.to_numpy(float)
+
+    def fit(self, X: pd.DataFrame, y: pd.Series, **kw: Any) -> LastLapAnchored:
+        self.model.fit(X, y / self.base(X), **kw)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.model.predict(X) * self.base(X)
+
+
 class Anchored:
     """Wraps a model to learn each lap's pace relative to the row's "anchor" column.
 
@@ -510,8 +606,8 @@ class Anchored:
     def __init__(self, model: Any):
         self.model = model
 
-    def fit(self, X: pd.DataFrame, y: pd.Series) -> Anchored:
-        self.model.fit(X, y / X["anchor"])
+    def fit(self, X: pd.DataFrame, y: pd.Series, **kw: Any) -> Anchored:
+        self.model.fit(X, y / X["anchor"], **kw)
         return self
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
@@ -528,12 +624,31 @@ def _trainable(X: pd.DataFrame) -> pd.DataFrame:
     return X.assign(**{c: 0.0 for c in empty}) if empty else X
 
 
-# The chosen models (decision records 0005 and 0006): each tuned against over-fitting on 2022-23,
-# then checked on every period with three seeds.
+# The chosen models (decision records 0005, 0006 and 0008): each tuned against
+# over-fitting on 2022-23, then checked on every period with three seeds.
 DEFAULT_FEATURES = {
     "pre_race": "pre_race_anchored_cars",
-    "in_race": "in_race_context_shape_rel_street_upg_mate",  # decision 0006
+    "in_race": "in_race_context_shape_rel_street_upg_mate_field",  # decision 0008
 }
+# What each chosen model predicts: the in-race one each sector, added up to the lap
+# (decision 0008); any other feature set predicts the lap unless told otherwise.
+DEFAULT_TARGET = {DEFAULT_FEATURES["in_race"]: "sectors"}
+# Wet laps get a model of their own (decision 0008), chosen lap by lap (wet_lap): it
+# learns only wet laps, each against the driver's last lap, with the track's wetness.
+WET_MODEL = {
+    "features": "in_race_context_shape_rel_street_upg_mate_field_wet",
+    "train_on": "wet_clean",
+    "target": "vs_last_lap",
+}
+
+
+def wet_lap(laps: pd.DataFrame) -> pd.Series:
+    """Which laps the wet model predicts: the car on intermediates or full wets, or the
+    trackside station reporting rain. Everything else goes to the in-race default, so a
+    mixed race switches lap by lap and car by car as each one changes tyres."""
+    return (laps["wet_compound"] > 0) | (laps["rain_station"] > 0)
+
+
 DEFAULT_TRAIN_ON = "clean_racing"
 TUNED = {
     # Few rows a weekend and many weak team columns: big leaves, a strong penalty, and
@@ -565,6 +680,25 @@ def make_model(feature_set: str, **params: Any) -> Any:
     return Anchored(model) if feature_set in ANCHORED else model
 
 
+LIVE_CORRECTION = {"shrink": 0.3, "window": 10, "min_laps": 3}  # feedback loop, round 1
+
+
+def live_correct(
+    predictions: pd.DataFrame, shrink: float = 0.3, window: int = 10, min_laps: int = 3
+) -> pd.Series:
+    """In-race predictions moved by the model's own recent miss on each driver: shrink
+    times the mean miss over their last window clean laps of this race (at least
+    min_laps), carried over laps that are not clean. Uses only finished laps."""
+    p = predictions.sort_values(["season", "round", "driver", "lap_number"])
+    keys = [p["season"], p["round"], p["driver"]]
+    miss = (p["lap_time_ms"] - p["model_ms"]).where(p["clean"])
+    recent = miss.groupby(keys).transform(
+        lambda m: m.shift(1).rolling(window, min_periods=min_laps).mean()
+    )
+    recent = recent.groupby(keys).ffill()
+    return (p["model_ms"] + shrink * recent.fillna(0.0)).reindex(predictions.index)
+
+
 def races(laps: pd.DataFrame) -> list[tuple[int, int]]:
     return sorted(set(zip(laps["season"], laps["round"], strict=True)))
 
@@ -576,6 +710,9 @@ def walk_forward(
     make_model: Callable[[], Any] = default_model,
     min_train_races: int = 10,
     train_on: str = "clean",
+    test_rounds: Iterable[int] | None = None,
+    era_weight: float = 1.0,
+    synthetic_share: float = 0.0,
 ) -> pd.DataFrame:
     """Score race by race: train on every earlier race, predict this one's clean laps.
 
@@ -589,9 +726,12 @@ def walk_forward(
     learn = laps[laps[train_on]]
     order = races(clean)
     test_seasons = set(test_seasons)
+    test_rounds = set(test_rounds) if test_rounds else None
     scored = []
     for i, (season, rnd) in enumerate(order):
         if season not in test_seasons or i < min_train_races:
+            continue
+        if test_rounds is not None and rnd not in test_rounds:
             continue
         before = set(order[:i])
         train = learn[[k in before for k in zip(learn["season"], learn["round"], strict=True)]]
@@ -601,9 +741,23 @@ def walk_forward(
             & laps["lap_time_ms"].notna()
             & laps["reference_ms"].notna()
         ]
-        model = make_model().fit(_trainable(train[features]), train["ratio"])
+        # era_weight > 1 counts laps from the test race's own rules era that many times
+        # over, so a new era's few races are learned faster.
+        same_era = rules_era(train["season"]) == rules_era(pd.Series([season])).iloc[0]
+        weight = np.where(same_era, era_weight, 1.0)
+        # synthetic_share > 0: the synthetic laps (drivers "SYN-...") together count as
+        # that share of the real laps of the test season, however many there are.
+        synthetic = train["driver"].astype(str).str.startswith("SYN-").to_numpy()
+        if synthetic_share > 0 and synthetic.any():
+            real_here = ((train["season"] == season).to_numpy() & ~synthetic).sum()
+            weight = np.where(synthetic, synthetic_share * real_here / synthetic.sum(), weight)
+        changed = era_weight != 1.0 or (synthetic_share > 0 and synthetic.any())
+        kw = {"sample_weight": weight} if changed else {}
+        model = make_model().fit(_trainable(train[features]), train["ratio"], **kw)
         cols = ["season", "round", "event", "driver", "lap_number", "lap_time_ms", "reference_ms"]
-        out = test[[*cols, "clean", "clean_racing", "lap_condition"]]
+        marks = ["clean", "clean_racing", "lap_condition"]
+        marks += [m for m in ("wet_clean",) if m in test]
+        out = test[[*cols, *marks]]
         out = out.assign(
             model_ms=model.predict(test[features]) * test["reference_ms"],
             # Baselines to beat: the field's typical pace, and the driver's last clean lap.
