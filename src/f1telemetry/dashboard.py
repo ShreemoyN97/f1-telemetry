@@ -24,10 +24,13 @@ from f1telemetry import pace
 CURATED = Path("data/curated")
 OUT = Path("output/dashboard/replay")
 HZ = 2  # positions a second in the stream
-# Lap predictions, best first: step 13 by sector, then step 13 by lap (walk-forward).
+# Lap predictions, best first: step 13 by sector, then step 13 by lap (walk-forward). 2026
+# rounds 4-6 come from the feedback loop and rounds 7-23 from the one-time holdout run.
 PREDICTIONS = (
     "output/aws_models/{period}/hgb13/output/predictions.parquet",
     "output/aws_models/{period}/hgb13_lap/output/predictions.parquet",
+    "output/feedback/{event_r}/in13/output/predictions.parquet",
+    "output/holdout_2026/in13/output/predictions.parquet",
 )
 
 
@@ -41,7 +44,8 @@ def _period(season: int) -> str:
 def predictions(event: str) -> pd.DataFrame:
     season = int(event[:4])
     for pattern in PREDICTIONS:
-        path = Path(pattern.format(period=_period(season)))
+        event_r = f"{event[:4]}-r{event[5:]}"
+        path = Path(pattern.format(period=_period(season), event_r=event_r))
         if path.exists():
             p = pd.read_parquet(path)
             p = p[p["event"] == event]

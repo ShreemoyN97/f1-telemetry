@@ -32,7 +32,9 @@ def _data(event: dict) -> dict:
     if not DATA_FILE.fullmatch(name) or not f.is_file():
         return _reply(404, {"error": "no such race data"})
     body = f.read_bytes()
-    headers = {"Content-Type": "application/json", "Cache-Control": "private, max-age=3600"}
+    # the race list changes whenever races are added: always check it; a race keeps an hour
+    cache = "no-cache" if name == "races.json" else "private, max-age=3600"
+    headers = {"Content-Type": "application/json", "Cache-Control": cache}
     accept = (event.get("headers") or {}).get("accept-encoding", "")
     if "gzip" in accept:  # a replay is 2-3 MB of JSON, a few hundred KB zipped
         headers["Content-Encoding"] = "gzip"

@@ -339,6 +339,7 @@ def _laps(event: str) -> pd.DataFrame | None:
     paths = [
         "holdout_2026/in13/output/predictions.parquet",
         "aws_models/2026/hgb13/output/predictions.parquet",
+        f"feedback/{event[:4]}-r{event[5:]}/in13/output/predictions.parquet",
     ]
     if season < 2026:
         start = season - season % 2
@@ -601,7 +602,7 @@ BUNDLE = [
     "weekend/predictions.parquet", "weekend/summary.json",
     "holdout_2026/in13/output/predictions.parquet", "holdout_2026/scores.json",
     "aws_models/*/hgb13*/output/predictions.parquet",
-    "feedback/2026-r*/debrief.md",
+    "feedback/2026-r*/debrief.md", "feedback/2026-r*/in13/output/predictions.parquet",
 ]  # fmt: skip
 
 

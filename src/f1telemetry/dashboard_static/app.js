@@ -14,16 +14,17 @@ const MODE = (window.DASHBOARD || {}).mode || "sse";
 const DATA = (window.DASHBOARD || {}).data_api;
 const FILES = DATA || "data";
 
-async function getJSON(url) {
+async function getJSON(url, fresh = false) {
   const signed = DATA && url.startsWith(DATA);
-  const r = await fetch(url, signed ? { headers: { Authorization: `Bearer ${idToken()}` } } : {});
+  const opts = { ...(signed ? { headers: { Authorization: `Bearer ${idToken()}` } } : {}), ...(fresh ? { cache: "no-cache" } : {}) };
+  const r = await fetch(url, opts);
   if (signed && r.status === 401) { sessionStorage.removeItem("idToken"); showGate(); throw new Error("signed out"); }
   if (!r.ok) throw new Error(url);
   return r.json();
 }
 
 const api = {
-  races: () => (MODE === "files" ? getJSON(`${FILES}/races.json`) : getJSON("/api/races")),
+  races: () => (MODE === "files" ? getJSON(`${FILES}/races.json`, true) : getJSON("/api/races")),
   meta: async (ev) => {
     if (MODE !== "files") return getJSON(`/api/replay/${ev}/meta`);
     state.full = await getJSON(`${FILES}/replay/${ev}.json`);
@@ -63,7 +64,11 @@ class FilePlayer extends EventTarget {
 // ---- setup -------------------------------------------------------------------------
 async function init() {
   const races = await api.races();
-  $("#race").innerHTML = races.map((r) => `<option value="${esc(r.event)}">${esc(r.name)}</option>`).join("");
+  // grouped by season, newest first; each race as "R07 Emilia Romagna Grand Prix"
+  const seasons = {};
+  for (const r of races) (seasons[r.event.slice(0, 4)] ||= []).push(r);
+  $("#race").innerHTML = Object.keys(seasons).sort().reverse().map((y) => `<optgroup label="${y}">${seasons[y]
+    .map((r) => `<option value="${esc(r.event)}">R${esc(r.event.slice(5))} ${esc(r.name.replace(/^\d{4} /, ""))}</option>`).join("")}</optgroup>`).join("");
   $("#race").onchange = () => loadRace($("#race").value);
   $("#play").onclick = () => (state.playing ? stop() : play());
   $("#speed").onchange = () => { if (state.playing) play(); };
@@ -75,7 +80,7 @@ async function init() {
     if (b.dataset.tab === "live") resize();
   }));
   window.onresize = resize;
-  if (races.length) await loadRace(races[0].event);
+  if (races.length) { const last = races[races.length - 1].event; $("#race").value = last; await loadRace(last); }
   requestAnimationFrame(draw);
 }
 
