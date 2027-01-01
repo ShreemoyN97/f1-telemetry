@@ -20,3 +20,5 @@ output/
 .terraform.lock.hcl.bak
 # Local editor and assistant settings
 .claude/
+# Planning notes kept locally
+docs/roadmap.md

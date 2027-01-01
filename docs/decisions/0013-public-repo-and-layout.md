@@ -30,6 +30,8 @@ CodeQL only on public repositories (0001).
   records, workflows or Terraform without a label was tried and dropped as more process
   than one maintainer needs. Protected `main` and reading each diff are enough for now;
   decision records stay append-only by convention.
+- **Planning stays private.** `docs/roadmap.md` is kept locally and ignored; the decision
+  records say what was built and why.
 - **A guide for coding agents.** `AGENTS.md` at the root covers setup, where code
   goes, the data flow and the rules; `CLAUDE.md` imports it.
 
