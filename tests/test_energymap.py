@@ -1,7 +1,7 @@
-import pandas as pd
 import pytest
 
 pytest.importorskip("numpy")
+pd = pytest.importorskip("pandas")
 
 from f1telemetry import energymap, puparts  # noqa: E402
 
