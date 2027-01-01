@@ -35,7 +35,6 @@ today is `processing/tags.py` and `processing/cars.py` borrowing lap rules from
 | `deploy/local/` | App `Dockerfile`, Helm chart, kind config: the laptop stack |
 | `deploy/aws/` | `terraform/` and `docker/` (training, AutoML, synthetic, Lambda images) |
 | `scripts/` | Experiments and scoring runs; not part of the package |
-| `docs/decisions/` | Decision records, one per choice, numbered |
 
 A new command goes in `cli/` and in `[project.scripts]` in `pyproject.toml`. A moved or
 renamed module must be updated everywhere it is named: imports, `mock.patch` strings,
@@ -55,7 +54,7 @@ ingestion ─► data/raw/ ─► processing (f1t-curate) ─► data/curated/<t
 
 - **Never commit or publish data.** No raw sessions, curated tables, replay files or
   model outputs go in git, a release or an image pushed anywhere public. The repo ships
-  code only; the dashboard shows derived analysis (decision 0003).
+  code only; the dashboard shows derived analysis.
 - **No secrets anywhere in the repo.** AWS access is GitHub OIDC or the developer's own
   short-lived sign-in; no keys, tokens, account numbers, resource IDs or site URLs in
   code, docs or Terraform (use variables and outputs).
@@ -69,10 +68,7 @@ ingestion ─► data/raw/ ─► processing (f1t-curate) ─► data/curated/<t
   `make agent-push`) and pass its tag.
 - **Adopt a model change only if it scores better in every period**, by more than the
   seed-to-seed noise (`scripts/seed_check.py`). Otherwise keep the current default.
-- **Decision records are append-only.** A new choice, or a change of mind, is a new
-  numbered record in `docs/decisions/` that names the one it supersedes, plus a row in
-  `docs/decisions/README.md`. Don't rewrite an old record's reasoning.
-- **The chat agent runs on Amazon Ergo through Bedrock** (decision 0011). Keep its
+- **The chat agent runs on Amazon Ergo through Bedrock.** Keep its
   tools reading model outputs, not raw data.
 
 ## Git
