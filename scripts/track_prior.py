@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from f1telemetry import prior, qualifying, strategy, weekend
+from f1telemetry.models import prior, qualifying, strategy, weekend
 
 OUT = Path("output/prior")
 CURATED = Path("data/curated")

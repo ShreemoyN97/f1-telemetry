@@ -6,8 +6,8 @@ pd = pytest.importorskip("pandas")
 pytest.importorskip("pyarrow")
 import pyarrow.dataset as ds  # noqa: E402
 
-from f1telemetry.backfill import MARKER  # noqa: E402
-from f1telemetry.curate import SCHEMAS, curate_season, era, write_seasons  # noqa: E402
+from f1telemetry.ingestion.backfill import MARKER  # noqa: E402
+from f1telemetry.processing.curate import SCHEMAS, curate_season, era, write_seasons  # noqa: E402
 
 td = pd.to_timedelta
 

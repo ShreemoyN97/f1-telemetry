@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 pytest.importorskip("pandas")
-from f1telemetry import agent  # noqa: E402
+from f1telemetry.app import agent  # noqa: E402
 
 
 def _usage():
@@ -103,7 +103,7 @@ def test_ask_page_adds_the_picked_race_and_trims(monkeypatch):
 def test_lambda_handler_replies_and_refuses_bad_requests(monkeypatch):
     import base64
 
-    from f1telemetry import lambda_chat
+    from f1telemetry.app import lambda_chat
 
     monkeypatch.setattr(agent, "ask", lambda h: {"answer": "ok", "tools": []})
     body = json.dumps({"messages": [{"role": "user", "content": "q"}]})
@@ -119,7 +119,7 @@ def test_lambda_serves_race_data_by_name_only(monkeypatch, tmp_path):
     import base64
     import gzip
 
-    from f1telemetry import lambda_chat
+    from f1telemetry.app import lambda_chat
 
     (tmp_path / "replay").mkdir()
     (tmp_path / "replay" / "2025-24.json").write_text('{"laps": 58}')
@@ -141,7 +141,7 @@ def test_lambda_serves_race_data_by_name_only(monkeypatch, tmp_path):
 
 
 def test_signed_in_site_holds_no_race_data(monkeypatch, tmp_path):
-    from f1telemetry.apps import dashboard as app
+    from f1telemetry.cli import dashboard as app
 
     monkeypatch.setattr(app, "write_data", lambda d: d.mkdir(parents=True))
     chat = {"api": "https://x.example/chat", "auth_domain": "https://a", "client_id": "c"}

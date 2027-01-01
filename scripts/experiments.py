@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import decision_ladder as ladder
 
-from f1telemetry import pace  # noqa: E402
+from f1telemetry.models import pace  # noqa: E402
 
 KEYS = ("model_mae_s", "clean_racing_model_mae_s", "last_lap_mae_s")
 # Settings to try: each against over-fitting on many weak team-level columns.

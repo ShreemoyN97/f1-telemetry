@@ -3,7 +3,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
 
-from f1telemetry import tyres  # noqa: E402
+from f1telemetry.models import tyres  # noqa: E402
 
 
 def _race(fuel=-0.06, wear=None, seed=0):

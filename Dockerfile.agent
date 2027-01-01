@@ -1,7 +1,0 @@
-# The hosted chat agent (infra/aws/agent.tf): Lambda's Python base image, the agent code,
-# and the model outputs it reads (build/agent_bundle, written by `make agent-push`).
-FROM public.ecr.aws/lambda/python:3.13
-RUN pip install --no-cache-dir "pandas==3.1.2" "pyarrow==27.0.0" "boto3==1.45.10"
-COPY src/f1telemetry ${LAMBDA_TASK_ROOT}/f1telemetry
-COPY build/agent_bundle/ ${LAMBDA_TASK_ROOT}/
-CMD ["f1telemetry.lambda_chat.handler"]

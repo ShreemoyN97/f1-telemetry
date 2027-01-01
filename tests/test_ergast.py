@@ -1,4 +1,4 @@
-from f1telemetry import ergast
+from f1telemetry.ingestion import ergast
 
 RESULTS = {
     "total": "1",

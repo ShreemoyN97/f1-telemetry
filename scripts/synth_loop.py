@@ -33,9 +33,9 @@ import decision_ladder as ladder  # noqa: E402
 import experiments  # noqa: E402
 import feedback_loop as loop  # noqa: E402
 
-from f1telemetry import synthetic  # noqa: E402
-from f1telemetry.apps import fargate as fg  # noqa: E402
-from f1telemetry.apps import sagemaker as sm  # noqa: E402
+from f1telemetry.cli import fargate as fg  # noqa: E402
+from f1telemetry.cli import sagemaker as sm  # noqa: E402
+from f1telemetry.models import synthetic  # noqa: E402
 
 WORK = Path("output/synthetic")
 DATA = Path("data/features/synthetic")

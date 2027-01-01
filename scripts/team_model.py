@@ -1,4 +1,4 @@
-"""Score the team-level pace model (f1telemetry.teams) on the three test periods.
+"""Score the team-level pace model (f1telemetry.models.teams) on the three test periods.
 
     .venv/bin/python scripts/team_model.py
 
@@ -15,7 +15,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import pandas as pd  # noqa: E402
 
-from f1telemetry import teams as tm  # noqa: E402
+from f1telemetry.models import teams as tm  # noqa: E402
 
 PERIODS = {"2020-21": [2020, 2021], "2022-23": [2022, 2023], "2024-25": [2024, 2025]}
 OUT = Path("output/team_model")

@@ -3,7 +3,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
 
-from f1telemetry import qualifying  # noqa: E402
+from f1telemetry.models import qualifying  # noqa: E402
 
 
 def _table():

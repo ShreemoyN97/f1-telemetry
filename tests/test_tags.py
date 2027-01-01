@@ -2,7 +2,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 
-from f1telemetry.tags import tag_session  # noqa: E402
+from f1telemetry.processing.tags import tag_session  # noqa: E402
 
 START = pd.Timestamp("2021-12-12 13:00", tz="UTC")
 

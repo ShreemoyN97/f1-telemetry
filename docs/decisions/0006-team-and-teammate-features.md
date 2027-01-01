@@ -7,7 +7,7 @@ Decision 0005 left the car data unused by the lap models and named a team-level 
 the next way to use it. Three things were tried, each scored with the ladder's
 walk-forward (`scripts/decision_ladder.py`) on 2020-21, 2022-23 and 2024-25.
 
-- **A team-level model** (`src/f1telemetry/teams.py`, `scripts/team_model.py`): one row
+- **A team-level model** (`src/f1telemetry/models/teams.py`, `scripts/team_model.py`): one row
   per team and race, the team's median clean racing lap against the median team, in
   percent. Ridge and boosted trees on the weekend's gaps, the team's form at earlier
   races, the car profile, upgrades and design. The team's average gap so far this season

@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import decision_ladder as ladder  # noqa: E402
 import experiments  # noqa: E402
 
-from f1telemetry import pace  # noqa: E402
+from f1telemetry.models import pace  # noqa: E402
 
 SEASON = 2026
 LAST_ROUND = 6

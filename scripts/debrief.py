@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from f1telemetry import debrief
+from f1telemetry.models import debrief
 
 ROOT = Path("output/feedback")
 

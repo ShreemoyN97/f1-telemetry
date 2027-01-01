@@ -3,7 +3,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
 
-from f1telemetry import upgradecheck  # noqa: E402
+from f1telemetry.models import upgradecheck  # noqa: E402
 
 
 def test_a_step_forward_after_parts_is_called_worked():

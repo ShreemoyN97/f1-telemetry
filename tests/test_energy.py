@@ -3,7 +3,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pd = pytest.importorskip("pandas")
 
-from f1telemetry import energy  # noqa: E402
+from f1telemetry.processing import energy  # noqa: E402
 
 
 def _lap_samples(lap_start, clipping):

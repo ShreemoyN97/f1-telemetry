@@ -1,4 +1,4 @@
-from f1telemetry import debrief
+from f1telemetry.models import debrief
 
 
 def _run():

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from f1telemetry import upgradecheck, weekend
+from f1telemetry.models import upgradecheck, weekend
 
 OUT = Path("output/upgrades")
 LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done

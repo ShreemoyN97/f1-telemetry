@@ -44,9 +44,9 @@ model, the point of the weekend it serves, what it gives and how far to trust it
   answered without giving away the rest of the race.
 
 ## Hosting and sign-in
-`infra/aws/agent.tf`:
+`deploy/aws/terraform/agent.tf`:
 
-- A Lambda function from the `f1-telemetry-agent` image (`Dockerfile.agent`, `make
+- A Lambda function from the `f1-telemetry-agent` image (`deploy/aws/docker/Dockerfile.agent`, `make
   agent-push`) runs the agent and serves the race files. It may call Ergo and nothing
   else.
 - An HTTP API in front, with a Cognito JWT authorizer on both routes (`POST /chat`,
@@ -68,4 +68,4 @@ password.
   under a cent a question; the image (about 0.5 GB compressed, with every replay) costs a few cents
   a month in ECR.
 - After new races or model results: `f1t-dashboard prepare`, `make agent-push`, apply
-  the Lambda with the new tag, then `f1t-dashboard deploy` (`infra/aws/README.md`).
+  the Lambda with the new tag, then `f1t-dashboard deploy` (`deploy/aws/terraform/README.md`).

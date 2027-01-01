@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from f1telemetry import agent
+from f1telemetry.app import agent
 
 OUT = Path("output/chat_compare")
 

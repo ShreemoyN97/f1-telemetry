@@ -2,7 +2,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 
-from f1telemetry import checks  # noqa: E402
+from f1telemetry.processing import checks  # noqa: E402
 
 
 def lap(n, **values):

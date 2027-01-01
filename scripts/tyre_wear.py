@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from f1telemetry import tyres
+from f1telemetry.models import tyres
 
 OUT = Path("output/tyres")
 LAST_2026_ROUND = 23  # the whole season, now that the 2026 test is done

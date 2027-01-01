@@ -2,7 +2,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 
-from f1telemetry.cars import KINDS, add_shape  # noqa: E402
+from f1telemetry.processing.cars import KINDS, add_shape  # noqa: E402
 
 
 def test_a_fast_and_a_slow_car_with_the_same_strengths_share_a_shape():

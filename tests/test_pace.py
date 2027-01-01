@@ -5,8 +5,8 @@ import pytest
 pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
-from f1telemetry.apps.pace import _settings, main  # noqa: E402
-from f1telemetry.pace import (  # noqa: E402
+from f1telemetry.cli.pace import _settings, main  # noqa: E402
+from f1telemetry.models.pace import (  # noqa: E402
     _quali_gaps,
     compound_ranks,
     long_runs,
@@ -113,7 +113,7 @@ def test_settings_from_sagemaker_hyperparameters(tmp_path):
 def test_train_writes_model_and_scores(tmp_path):
     data = tmp_path / "pace_laps.parquet"
     laps = _laps()
-    from f1telemetry.pace import DEFAULT_FEATURES, FEATURE_SETS
+    from f1telemetry.models.pace import DEFAULT_FEATURES, FEATURE_SETS
 
     # No --features or --train-on: the defaults, the chosen in-race model.
     for col in FEATURE_SETS[DEFAULT_FEATURES["in_race"]]:
@@ -179,7 +179,7 @@ def test_long_runs_keep_steady_runs_and_compare_with_the_field():
 
 
 def test_anchored_model_learns_pace_against_the_anchor():
-    from f1telemetry.pace import Anchored
+    from f1telemetry.models.pace import Anchored
 
     class Mean:
         def fit(self, X, y):
@@ -197,7 +197,7 @@ def test_anchored_model_learns_pace_against_the_anchor():
 
 
 def test_a_feature_not_measured_yet_does_not_stop_training():
-    from f1telemetry.pace import _trainable, default_model
+    from f1telemetry.models.pace import _trainable, default_model
 
     X = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0] * 5, "sprint": [float("nan")] * 20})
     model = default_model(max_iter=5).fit(_trainable(X), X["a"] * 0.1)
@@ -206,15 +206,15 @@ def test_a_feature_not_measured_yet_does_not_stop_training():
 
 def test_the_command_offers_every_feature_set():
     pytest.importorskip("pandas")
-    from f1telemetry.apps.pace import FEATURE_NAMES
-    from f1telemetry.pace import FEATURE_SETS
+    from f1telemetry.cli.pace import FEATURE_NAMES
+    from f1telemetry.models.pace import FEATURE_SETS
 
     assert sorted(FEATURE_NAMES) == sorted(FEATURE_SETS)
 
 
 def test_layers_add_their_features_in_order():
-    from f1telemetry import cars
-    from f1telemetry.pace import FEATURE_SETS, RELATIVE
+    from f1telemetry.models.pace import FEATURE_SETS, RELATIVE
+    from f1telemetry.processing import cars
 
     base = FEATURE_SETS["pre_race_anchored"]
     full = FEATURE_SETS["pre_race_anchored_shape_rel_street"]
@@ -254,7 +254,7 @@ def test_quali_gaps_fall_back_to_laps_when_results_lack_times(tmp_path):
 
 
 def test_models_take_their_familys_tuned_settings():
-    from f1telemetry.pace import FIRST_SETTINGS, TUNED, make_model
+    from f1telemetry.models.pace import FIRST_SETTINGS, TUNED, make_model
 
     pre = make_model("pre_race_anchored_cars")
     assert pre.model.get_params()["min_samples_leaf"] == TUNED["pre_race"]["min_samples_leaf"]
@@ -267,7 +267,7 @@ def test_models_take_their_familys_tuned_settings():
 
 def test_track_figures_use_only_events_up_to_the_race(tmp_path):
     pd = pytest.importorskip("pandas")
-    from f1telemetry.pace import track_as_of
+    from f1telemetry.models.pace import track_as_of
 
     rows = [
         {"season": 2024, "round": 1, "layout_id": "x-1", "circuit_id": "x", "length_m": 1000.0},
@@ -295,7 +295,7 @@ def test_track_figures_use_only_events_up_to_the_race(tmp_path):
 
 def test_rules_era():
     pd = pytest.importorskip("pandas")
-    from f1telemetry.pace import rules_era
+    from f1telemetry.models.pace import rules_era
 
     assert rules_era(pd.Series([2018, 2021, 2022, 2025, 2026])).tolist() == [0, 0, 1, 1, 2]
 
@@ -303,7 +303,7 @@ def test_rules_era():
 def test_last_lap_anchored_learns_the_change_from_the_last_lap():
     import numpy as np
 
-    from f1telemetry.pace import LastLapAnchored
+    from f1telemetry.models.pace import LastLapAnchored
 
     class Mean:
         def fit(self, X, y):
@@ -320,7 +320,7 @@ def test_last_lap_anchored_learns_the_change_from_the_last_lap():
 
 
 def test_wet_laps_are_chosen_lap_by_lap_from_tyres_and_rain():
-    from f1telemetry.pace import wet_lap
+    from f1telemetry.models.pace import wet_lap
 
     laps = pd.DataFrame(
         {"wet_compound": [0.0, 1.0, 0.0, 2.0], "rain_station": [0.0, 0.0, 1.0, 1.0]}
@@ -329,7 +329,7 @@ def test_wet_laps_are_chosen_lap_by_lap_from_tyres_and_rain():
 
 
 def test_live_correction_uses_only_finished_laps():
-    from f1telemetry.pace import live_correct
+    from f1telemetry.models.pace import live_correct
 
     p = pd.DataFrame(
         {
@@ -349,7 +349,7 @@ def test_live_correction_uses_only_finished_laps():
 
 def test_synthetic_share_sets_the_synthetic_laps_total_weight():
     np = pytest.importorskip("numpy")
-    from f1telemetry import pace
+    from f1telemetry.models import pace
 
     seen = []
 

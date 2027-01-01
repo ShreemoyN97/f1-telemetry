@@ -4,7 +4,7 @@ np = pytest.importorskip("numpy")  # the model extra; CI's dev extra skips these
 pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
-from f1telemetry import teams as tm  # noqa: E402
+from f1telemetry.models import teams as tm  # noqa: E402
 
 
 def _teams():
@@ -54,7 +54,7 @@ def test_walk_forward_trains_only_on_earlier_races():
 
 
 def test_team_layer_reaches_every_lap_of_the_team():
-    from f1telemetry.pace import FEATURE_SETS
+    from f1telemetry.models.pace import FEATURE_SETS
 
     t = _teams()
     laps = t.loc[t.index.repeat(12)].assign(
@@ -116,7 +116,7 @@ def test_teammate_rating_uses_earlier_races_only():
 
 
 def test_only_in_race_sets_get_the_teammates_live_laps():
-    from f1telemetry.pace import FEATURE_SETS
+    from f1telemetry.models.pace import FEATURE_SETS
 
     assert not set(tm.MATE_LIVE) & set(FEATURE_SETS["pre_race_anchored_cars_mate"])
     assert set(tm.MATE_LIVE) <= set(FEATURE_SETS["in_race_context_mate"])

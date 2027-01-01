@@ -18,17 +18,21 @@ OpenF1 / FastF1 ──► Parquet cache (local or private S3)
             replayer ──► Kafka (Strimzi) ──► consumer ──► TimescaleDB ──► Grafana
 ```
 
-The code is split so it can grow into a reusable package later:
+The code is laid out by architecture layer, and the two ways to run it live apart:
+`deploy/local/` (Docker images on a kind cluster, deployed by Helm) and `deploy/aws/`
+(Terraform and the AWS images). Both run the same `src/f1telemetry` package.
 
-| Part | What it is |
+| Folder | What it holds |
 | --- | --- |
-| `src/f1telemetry/` core | `models`, `replay`, `aggregate`: plain Python, no dependencies |
-| `src/f1telemetry/` adapters | `openf1` (default, standard library only), `source` (FastF1, Parquet), `kafka_io`, `storage` (TimescaleDB) |
-| `src/f1telemetry/apps/` | `f1t-fetch`, `f1t-replayer`, `f1t-consumer` command-line services |
-| `src/f1telemetry/` data and models | `backfill`, `curate`, `layouts`, `tags` (what happened on each lap), `cars` (each car's speed and shape), `upgrades` (the parts each team brings to each race), `specs` (how each car is built), `pace` (the lap-time models), and the race weekend models M1-M9 (`prior`, `upgradecheck`, `planner`, `weekend`, `tyres`, `qualifying`, `strategy`, `debrief`) |
-| `src/f1telemetry/` dashboard and agent | `dashboard` (race replays), `dashboard_static/` (the page), `agent` (the chat agent and its tools), `lambda_chat` (the hosted back end); `f1t-dashboard` and `f1t-chat` commands |
-| `helm/f1-telemetry/` | Kafka, TimescaleDB, Grafana, replayer and consumer on Kubernetes |
-| `infra/aws/` | Terraform for the few AWS pieces: private S3 buckets, GitHub OIDC role, budget alert, model training on ECS Fargate (SageMaker for GPU work), the Amplify site, and the dashboard's Lambda, API and Cognito sign-in |
+| `src/f1telemetry/ingestion/` | Fetch into the raw zone: `source` (FastF1), `openf1`, `ergast` (Jolpica), `backfill`, `weather` (Open-Meteo), `upgrades`, `specs` and `puparts` (FIA documents) |
+| `src/f1telemetry/streaming/` | The live path: `replay` and `kafka_io` (into Kafka), `aggregate` (time windows), `storage` (TimescaleDB) |
+| `src/f1telemetry/processing/` | Build the curated zone: `curate`, `checks`, `layouts`, `trackgeo`, `tags` (what happened on each lap), `cars`, `energy`, `energymap` |
+| `src/f1telemetry/models/` | The lap model `pace` and `sectors` (M8), `teams`, the race weekend models M1-M7 and M9 (`prior`, `upgradecheck`, `planner`, `weekend`, `tyres`, `qualifying`, `strategy`, `debrief`), and experiments (`synthetic`, `foundation`) |
+| `src/f1telemetry/app/` | `dashboard` (race replays), `dashboard_static/` (the page), `agent` (the chat agent and its tools), `lambda_chat` (the hosted back end) |
+| `src/f1telemetry/cli/` | The `f1t-*` commands, and the Fargate and SageMaker job launchers |
+| `src/f1telemetry/schema.py` | Plain data types shared by every layer, no dependencies |
+| `deploy/local/` | `Dockerfile` (the app image), `helm/f1-telemetry/` (Kafka, TimescaleDB, Grafana, replayer and consumer), `kind-config.yaml` |
+| `deploy/aws/` | `terraform/` (S3, GitHub OIDC role, budget, Fargate training, the Amplify site, the dashboard's Lambda, API and Cognito sign-in) and `docker/` (the training, AutoML, synthetic-data and Lambda images) |
 | `scripts/` | `decision_ladder.py` scores each model change; `seed_check.py` and `experiments.py` measure noise and tune; all run in the cloud |
 | `.github/workflows/` | `ci` (lint, tests, scans), `release` (versioned image), `deploy` (Terraform via OIDC) |
 | `docs/decisions/` | Why each choice was made, with the public docs behind it |
@@ -55,7 +59,7 @@ f1t-dashboard serve --port 8050    # http://localhost:8050
 f1t-chat "Was one stop right at the 2026 Qatar Grand Prix?"
 ```
 
-Hosting it is in [infra/aws/README.md](infra/aws/README.md).
+Hosting it is in [deploy/aws/terraform/README.md](deploy/aws/terraform/README.md).
 
 ## Cost
 

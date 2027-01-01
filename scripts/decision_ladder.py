@@ -315,7 +315,7 @@ def _run_args(features, train_on, period, seed, params):
     """The run's settings, as f1t-sagemaker's command line would give them."""
     import argparse
 
-    from f1telemetry.apps import sagemaker as sm
+    from f1telemetry.cli import sagemaker as sm
 
     args = argparse.Namespace(
         features=features,
@@ -333,7 +333,7 @@ def _collect(aws, name, work):
     """Download the run's model.tar.gz and output.tar.gz from S3 and unpack them."""
     import tarfile
 
-    from f1telemetry.apps import sagemaker as sm
+    from f1telemetry.cli import sagemaker as sm
 
     s3 = aws.client("s3")
     work.mkdir(parents=True, exist_ok=True)
@@ -356,8 +356,8 @@ _FARGATE_LOCK = threading.Lock()
 def _run_fargate(work, features, train_on, period, tag, seed, params, table):
     import time
 
-    from f1telemetry.apps import fargate as fg
-    from f1telemetry.apps import sagemaker as sm
+    from f1telemetry.cli import fargate as fg
+    from f1telemetry.cli import sagemaker as sm
 
     with _FARGATE_LOCK:
         if not _FARGATE:
@@ -391,7 +391,7 @@ def _run_fargate(work, features, train_on, period, tag, seed, params, table):
 def _run_sagemaker(work, features, train_on, period, tag, instance, seed, params, table):
     import time
 
-    from f1telemetry.apps import sagemaker as sm
+    from f1telemetry.cli import sagemaker as sm
 
     aws = sm.Aws()
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
@@ -427,7 +427,7 @@ def _run_sagemaker(work, features, train_on, period, tag, instance, seed, params
 def step_params(order):
     """Model settings for a step: steps 1 to 9 ran before tuning, so they keep the first
     settings and stay reproducible; later steps take the tuned defaults."""
-    from f1telemetry.pace import FIRST_SETTINGS
+    from f1telemetry.models.pace import FIRST_SETTINGS
 
     return dict(FIRST_SETTINGS) if order <= 9 else {}
 
