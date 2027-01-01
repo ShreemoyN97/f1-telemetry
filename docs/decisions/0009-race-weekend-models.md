@@ -1,7 +1,8 @@
 # 0009. The race weekend models, the 2026 feedback loop and what was tried beside them
 
 **Status:** accepted, December 2026 (each model scored walk-forward: fitted on earlier
-seasons only; 2026 scored on rounds 1-3 only, rounds 4-23 untouched until the loop ends)
+seasons only; 2026 scored on rounds 1-3 only, rounds 4-23 untouched until the loop ends;
+the loop's end and rounds 4-23 are in 0010)
 
 ## Context
 After 0008 the lap models (in-race step 13, pre-race step 10) were the only pieces of
