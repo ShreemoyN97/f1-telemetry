@@ -35,6 +35,7 @@ today is `processing/tags.py` and `processing/cars.py` borrowing lap rules from
 | `deploy/local/` | App `Dockerfile`, Helm chart, kind config: the laptop stack |
 | `deploy/aws/` | `terraform/` and `docker/` (training, AutoML, synthetic, Lambda images) |
 | `scripts/` | Experiments and scoring runs; not part of the package |
+| `local/` | Ignored: notes, plans and decision records that stay on this machine |
 
 A new command goes in `cli/` and in `[project.scripts]` in `pyproject.toml`. A moved or
 renamed module must be updated everywhere it is named: imports, `mock.patch` strings,
@@ -49,6 +50,10 @@ ingestion ─► data/raw/ ─► processing (f1t-curate) ─► data/curated/<t
 ```
 
 `data/`, `output/`, `models/` and `build/` are git-ignored and stay that way.
+
+Anything else that should stay on the developer's machine (notes, plans, decision
+records, scratch files) goes in `local/`, which is ignored as a whole. Put such files
+there rather than adding one-off entries to `.gitignore`.
 
 ## Rules
 
