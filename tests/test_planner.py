@@ -3,7 +3,7 @@ import pytest
 pytest.importorskip("numpy")
 pytest.importorskip("pandas")
 
-from f1telemetry import planner  # noqa: E402
+from f1telemetry.models import planner  # noqa: E402
 
 
 def test_the_hard_never_asks_for_a_long_run():

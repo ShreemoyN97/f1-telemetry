@@ -3,7 +3,8 @@ import pytest
 pytest.importorskip("numpy")
 pd = pytest.importorskip("pandas")
 
-from f1telemetry import energymap, puparts  # noqa: E402
+from f1telemetry.ingestion import puparts  # noqa: E402
+from f1telemetry.processing import energymap  # noqa: E402
 
 
 def _lap_samples():
@@ -121,7 +122,7 @@ Number Car Driver Previously used PU-CE
 
 
 def test_synthetic_laps_are_learned_from_never_scored():
-    from f1telemetry import synthetic
+    from f1telemetry.models import synthetic
 
     laps = pd.DataFrame(
         {
@@ -144,7 +145,7 @@ def test_synthetic_laps_are_learned_from_never_scored():
 
 
 def test_synthetic_flags_come_back_from_text():
-    from f1telemetry import synthetic
+    from f1telemetry.models import synthetic
 
     laps = pd.DataFrame(
         {"season": [2026], "round": [1], "event": "e", "driver": "AAA", "lap_number": [3],
@@ -163,7 +164,7 @@ def test_synthetic_flags_come_back_from_text():
 def test_synthetic_keeps_team_gaps():
     """Laps are learned against their team's real pace and put back on it: a team
     0.05 slower stays 0.05 slower, and real laps rebuild exactly."""
-    from f1telemetry import synthetic
+    from f1telemetry.models import synthetic
 
     rows = []
     for team, engine, pace, laps in (("Fast", "mercedes", 1.05, 8), ("Slow", "ferrari", 1.10, 8)):

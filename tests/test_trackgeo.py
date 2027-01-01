@@ -3,8 +3,8 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 
-from f1telemetry import trackgeo as tg  # noqa: E402
-from f1telemetry.weather import wind_along  # noqa: E402
+from f1telemetry.ingestion.weather import wind_along  # noqa: E402
+from f1telemetry.processing import trackgeo as tg  # noqa: E402
 
 
 def _oval():
@@ -40,7 +40,7 @@ def test_headings_and_wind():
 
 def test_lap_weather_comes_from_readings_before_the_lap(tmp_path):
     pd = pytest.importorskip("pandas")
-    from f1telemetry.weather import add_lap_weather
+    from f1telemetry.ingestion.weather import add_lap_weather
 
     def put(name, frame):
         (tmp_path / name).mkdir()

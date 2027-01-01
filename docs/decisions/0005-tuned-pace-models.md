@@ -42,7 +42,7 @@ already allows 30 vCPU.
   car profile.
 - The ladder's steps 1 to 9 keep the settings they ran with (`FIRST_SETTINGS`), so they
   can be rerun; step 10 is the defaults.
-- **Training runs on ECS Fargate spot** (`LADDER_BACKEND=fargate`, `infra/aws/fargate.tf`),
+- **Training runs on ECS Fargate spot** (`LADDER_BACKEND=fargate`, `deploy/aws/terraform/fargate.tf`),
   7 tasks of 4 vCPU at once, under a cent a run. SageMaker stays for GPU work if any is
   needed, and as the place for a model registry and endpoints later.
 

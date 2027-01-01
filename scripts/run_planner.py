@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from f1telemetry import planner
+from f1telemetry.models import planner
 
 PRIOR = Path("output/prior")
 OUT = Path("output/planner")

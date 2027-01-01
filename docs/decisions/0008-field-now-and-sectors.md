@@ -4,13 +4,13 @@
 instruction to pick the better option on the evidence; to be reviewed)
 
 ## Context
-After 0007 the detailed weather report (`src/f1telemetry/trackgeo.py`,
-`src/f1telemetry/weather.py`) placed every layout on OpenStreetMap (39 layouts, within
+After 0007 the detailed weather report (`src/f1telemetry/processing/trackgeo.py`,
+`src/f1telemetry/ingestion/weather.py`) placed every layout on OpenStreetMap (39 layouts, within
 0.6-3.2 m) and fetched 15-minute model weather at each sector's midpoint. As lap
 features (the `_wx` layer) it added nothing: wet laps are already left out, wind against
 the car mostly cancels over a lap, and the in-race model already sees recent laps. The
 per-sector wind belongs to sector times, so sectors were tried next
-(`src/f1telemetry/sectors.py`), on 2020-21, 2022-23 and 2024-25 only (2026 is spent).
+(`src/f1telemetry/models/sectors.py`), on 2020-21, 2022-23 and 2024-25 only (2026 is spent).
 
 - **The field right now** (the `_field` layer): from the field's laps finished in the
   five minutes before a lap starts, the median change of the lap and of each sector

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from f1telemetry import pace, strategy, tyres
+from f1telemetry.models import pace, strategy, tyres
 
 OUT = Path("output/strategy")
 CURATED = Path("data/curated")

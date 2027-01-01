@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from f1telemetry import weekend
+from f1telemetry.models import weekend
 
 OUT = Path("output/weekend")
 TABLE = Path("data/features/pace_laps.parquet")

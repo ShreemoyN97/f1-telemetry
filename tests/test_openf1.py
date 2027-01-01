@@ -1,4 +1,5 @@
-from f1telemetry import SessionRef, openf1
+from f1telemetry import SessionRef
+from f1telemetry.ingestion import openf1
 
 SESSIONS = [
     {

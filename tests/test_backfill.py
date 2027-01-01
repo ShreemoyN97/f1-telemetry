@@ -5,7 +5,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 pytest.importorskip("pyarrow")
 
-from f1telemetry.backfill import (  # noqa: E402
+from f1telemetry.ingestion.backfill import (  # noqa: E402
     MARKER,
     SessionPlan,
     backfill_season,
@@ -143,7 +143,7 @@ def test_retry_incomplete_and_cache_kept_after_failure(tmp_path):
 
 
 def test_fill_from_ergast_only_fills_races_without_laps(tmp_path):
-    from f1telemetry.backfill import fill_from_ergast
+    from f1telemetry.ingestion.backfill import fill_from_ergast
 
     plans = plan_season(2018, schedule=SCHEDULE)
 
@@ -172,7 +172,7 @@ def test_fill_from_ergast_only_fills_races_without_laps(tmp_path):
 
 
 def test_requests_get_a_timeout_unless_they_set_one():
-    from f1telemetry.backfill import _with_default_timeout
+    from f1telemetry.ingestion.backfill import _with_default_timeout
 
     class FakeSession:
         def send(self, request, **kwargs):
@@ -189,7 +189,7 @@ def test_a_stalled_download_is_retried(monkeypatch):
     import fastf1
     import requests
 
-    from f1telemetry import backfill
+    from f1telemetry.ingestion import backfill
 
     calls = []
 
@@ -218,7 +218,7 @@ def test_a_stalled_download_is_retried(monkeypatch):
 def test_sprint_shootout_falls_back_to_its_2023_code(monkeypatch):
     import fastf1
 
-    from f1telemetry import backfill
+    from f1telemetry.ingestion import backfill
 
     asked = []
 
@@ -243,7 +243,7 @@ def test_sprint_shootout_falls_back_to_its_2023_code(monkeypatch):
 def test_rate_limit_wait_is_read_from_fastf1s_counter():
     import collections
 
-    from f1telemetry import backfill
+    from f1telemetry.ingestion import backfill
 
     class Limiter:
         def __init__(self, stamps, calls=500, interval=3600.0):
@@ -268,7 +268,7 @@ def test_rate_limit_wait_is_read_from_fastf1s_counter():
 def test_fastf1s_limiter_still_has_the_fields_the_wait_reads():
     from fastf1.req import _SessionWithRateLimiting
 
-    from f1telemetry import backfill
+    from f1telemetry.ingestion import backfill
 
     limiters = [lim for group in _SessionWithRateLimiting._RATE_LIMITS.values() for lim in group]
     counters = [lim for lim in limiters if hasattr(lim, "_timestamps")]
@@ -280,7 +280,7 @@ def test_request_times_carry_over_to_the_next_run(tmp_path):
     import collections
     import time
 
-    from f1telemetry import backfill
+    from f1telemetry.ingestion import backfill
 
     class Counter:
         def __init__(self, stamps=()):

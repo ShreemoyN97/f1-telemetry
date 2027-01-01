@@ -2,8 +2,7 @@
 .venv
 data
 .fastf1-cache
-infra
-helm
+deploy
 dashboards
 docs
 tests

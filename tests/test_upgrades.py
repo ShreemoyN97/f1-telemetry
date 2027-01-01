@@ -2,7 +2,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 
-from f1telemetry.upgrades import (  # noqa: E402
+from f1telemetry.ingestion.upgrades import (  # noqa: E402
     page_team,
     parse_page,
     part_area,

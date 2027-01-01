@@ -24,21 +24,21 @@ aws = ["boto3>=1.35"]
 dev = ["pytest>=8", "ruff>=0.8"]
 
 [project.scripts]
-f1t-replayer = "f1telemetry.apps.replayer:main"
-f1t-consumer = "f1telemetry.apps.consumer:main"
-f1t-fetch = "f1telemetry.apps.fetch:main"
-f1t-backfill = "f1telemetry.apps.backfill:main"
-f1t-curate = "f1telemetry.apps.curate:main"
-f1t-layouts = "f1telemetry.apps.layouts:main"
-f1t-trackgeo = "f1telemetry.apps.trackgeo:main"
-f1t-weather = "f1telemetry.apps.weather:main"
-f1t-dashboard = "f1telemetry.apps.dashboard:main"
-f1t-chat = "f1telemetry.apps.chat:main"
-f1t-tags = "f1telemetry.apps.tags:main"
-f1t-pace = "f1telemetry.apps.pace:main"
-f1t-upgrades = "f1telemetry.apps.upgrades:main"
-f1t-specs = "f1telemetry.apps.specs:main"
-f1t-sagemaker = "f1telemetry.apps.sagemaker:main"
+f1t-replayer = "f1telemetry.cli.replayer:main"
+f1t-consumer = "f1telemetry.cli.consumer:main"
+f1t-fetch = "f1telemetry.cli.fetch:main"
+f1t-backfill = "f1telemetry.cli.backfill:main"
+f1t-curate = "f1telemetry.cli.curate:main"
+f1t-layouts = "f1telemetry.cli.layouts:main"
+f1t-trackgeo = "f1telemetry.cli.trackgeo:main"
+f1t-weather = "f1telemetry.cli.weather:main"
+f1t-dashboard = "f1telemetry.cli.dashboard:main"
+f1t-chat = "f1telemetry.cli.chat:main"
+f1t-tags = "f1telemetry.cli.tags:main"
+f1t-pace = "f1telemetry.cli.pace:main"
+f1t-upgrades = "f1telemetry.cli.upgrades:main"
+f1t-specs = "f1telemetry.cli.specs:main"
+f1t-sagemaker = "f1telemetry.cli.sagemaker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/f1telemetry"]

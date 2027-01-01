@@ -7,8 +7,8 @@ pd = pytest.importorskip("pandas")
 pytest.importorskip("pyarrow")
 pytest.importorskip("scipy")
 
-from f1telemetry.backfill import MARKER  # noqa: E402
-from f1telemetry.layouts import (  # noqa: E402
+from f1telemetry.ingestion.backfill import MARKER  # noqa: E402
+from f1telemetry.processing.layouts import (  # noqa: E402
     ERGAST_RACES,
     Measurement,
     assign_layout,
@@ -178,7 +178,7 @@ def test_build_layouts_end_to_end(tmp_path):
 
 
 def test_circuit_types():
-    from f1telemetry.layouts import circuit_type
+    from f1telemetry.processing.layouts import circuit_type
 
     assert [circuit_type(c) for c in ("monaco", "vegas", "villeneuve", "silverstone")] == [
         "street",

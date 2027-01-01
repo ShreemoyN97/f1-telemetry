@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from f1telemetry.apps import fargate
+from f1telemetry.cli import fargate
 
 
 def stopped(exit_code=0, stop_code="EssentialContainerExited", reason=""):

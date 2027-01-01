@@ -10,7 +10,7 @@ build/
 .fastf1-cache/
 data/
 # Trained models and training output
-models/
+/models/
 output/
 # Terraform
 .terraform/

@@ -32,17 +32,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
-      - run: helm lint helm/f1-telemetry
-      - run: helm template f1-telemetry helm/f1-telemetry --set replayer.enabled=true > /dev/null
+      - run: helm lint deploy/local/helm/f1-telemetry
+      - run: helm template f1-telemetry deploy/local/helm/f1-telemetry --set replayer.enabled=true > /dev/null
 
   terraform:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive infra/aws
+      - run: terraform fmt -check -recursive deploy/aws/terraform
       - run: terraform init -backend=false && terraform validate
-        working-directory: infra/aws
+        working-directory: deploy/aws/terraform
 
   trivy:
     # Scans dependencies, the Dockerfile, Helm chart and Terraform for known issues.

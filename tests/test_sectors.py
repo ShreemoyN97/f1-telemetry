@@ -3,7 +3,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pd = pytest.importorskip("pandas")
 
-from f1telemetry import sectors  # noqa: E402
+from f1telemetry.models import sectors  # noqa: E402
 
 
 def _laps():

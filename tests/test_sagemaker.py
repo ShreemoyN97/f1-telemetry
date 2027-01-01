@@ -1,7 +1,7 @@
 from argparse import Namespace
 from datetime import UTC, datetime
 
-from f1telemetry.apps.sagemaker import job_name, training_job
+from f1telemetry.cli.sagemaker import job_name, training_job
 
 
 class FakeAws:
@@ -70,7 +70,7 @@ def test_archive_entries_outside_the_folder_are_refused(tmp_path):
 
     import pytest
 
-    from f1telemetry.apps.sagemaker import safe_members
+    from f1telemetry.cli.sagemaker import safe_members
 
     good, bad = tmp_path / "good.tar", tmp_path / "bad.tar"
     with tarfile.open(good, "w") as tar:
@@ -88,7 +88,7 @@ def test_archive_entries_outside_the_folder_are_refused(tmp_path):
 
 
 def test_several_instance_types_become_a_preference_list():
-    from f1telemetry.apps.sagemaker import DEFAULT_INSTANCES
+    from f1telemetry.cli.sagemaker import DEFAULT_INSTANCES
 
     two = "ml.g6.2xlarge, ml.g5.xlarge"
     request = training_job(args(instance_type=two, on_demand=True), FakeAws(), "s3://b/f/a/")

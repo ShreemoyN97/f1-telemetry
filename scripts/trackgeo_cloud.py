@@ -4,7 +4,7 @@
 
 On the laptop: read each layout's reference lap and fetch its mapped track (light),
 pack them into one file and upload it under features/trackgeo/. On Fargate: TASKS tasks
-fit a share of the layouts each (f1telemetry.trackgeo.fit_layouts). Back on the laptop:
+fit a share of the layouts each (f1telemetry.processing.trackgeo.fit_layouts). Back on the laptop:
 write curated/track_geo and curated/layout_fits.
 """
 
@@ -21,9 +21,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 import decision_ladder as ladder  # noqa: E402
 
-from f1telemetry import trackgeo  # noqa: E402
-from f1telemetry.apps import fargate as fg  # noqa: E402
-from f1telemetry.apps import sagemaker as sm  # noqa: E402
+from f1telemetry.cli import fargate as fg  # noqa: E402
+from f1telemetry.cli import sagemaker as sm  # noqa: E402
+from f1telemetry.processing import trackgeo  # noqa: E402
 
 TASKS = 7
 WORK = Path("output/trackgeo")

@@ -3,7 +3,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 np = pytest.importorskip("numpy")
 
-from f1telemetry import weekend  # noqa: E402
+from f1telemetry.models import weekend  # noqa: E402
 
 
 def test_form_uses_only_earlier_races():

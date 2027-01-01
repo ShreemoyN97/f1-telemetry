@@ -3,7 +3,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("pandas")
 
-from f1telemetry import strategy  # noqa: E402
+from f1telemetry.models import strategy  # noqa: E402
 
 
 def _inputs(wear_soft=0.05, pit_loss=22.0):

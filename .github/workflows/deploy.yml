@@ -1,6 +1,6 @@
 name: deploy
 
-# Applies infra/aws through GitHub OIDC. Runs only when you start it, and the "demo"
+# Applies deploy/aws/terraform through GitHub OIDC. Runs only when you start it, and the "demo"
 # environment can require your approval before it touches AWS.
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ jobs:
     environment: demo
     defaults:
       run:
-        working-directory: infra/aws
+        working-directory: deploy/aws/terraform
     env:
       TF_VAR_github_owner: ${{ github.repository_owner }}
       TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}

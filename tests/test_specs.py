@@ -2,7 +2,7 @@ import pytest
 
 pd = pytest.importorskip("pandas")
 
-from f1telemetry.specs import infobox, specs_row  # noqa: E402
+from f1telemetry.ingestion.specs import infobox, specs_row  # noqa: E402
 
 PAGE = """Intro.
 {{Infobox racing car

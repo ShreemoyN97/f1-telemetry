@@ -9,10 +9,14 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /deploy/local
+      - /deploy/aws/docker
     schedule:
       interval: weekly
   - package-ecosystem: terraform
-    directory: /infra/aws
+    directories:
+      - /deploy/aws/terraform
+      - /deploy/aws/terraform/bootstrap
     schedule:
       interval: weekly
