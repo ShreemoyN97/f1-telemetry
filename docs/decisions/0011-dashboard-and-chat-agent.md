@@ -5,8 +5,8 @@
 ## Context
 With the race weekend models built (0009, 0010), the owner wanted an application: a
 dashboard that replays a past race as if it were live, with each model's output beside
-it, and a chat bot that knows which model answers what. It is for personal use and for
-showing to friends, who see derived analysis and never the raw data (0003).
+it, and a chat bot that knows which model answers what. Signed-in viewers see derived
+analysis, never the raw data (0003).
 
 ## The dashboard
 `dashboard.py` turns a race into a replay file: each car's position twice a second, each
@@ -63,7 +63,7 @@ password box is off; `deploy` still refuses to put race files on a site with no
 password.
 
 ## Consequences
-- Each friend gets their own user, which can be disabled alone.
+- Each viewer gets their own user, which can be disabled alone.
 - Cost: Lambda, API Gateway and Cognito stay within free tiers at this use; Ergo costs
   under a cent a question; the image (about 0.5 GB compressed, with every replay) costs a few cents
   a month in ECR.

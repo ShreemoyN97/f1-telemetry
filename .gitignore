@@ -18,3 +18,5 @@ output/
 *.tfstate.*
 *.tfvars
 .terraform.lock.hcl.bak
+# Local editor and assistant settings
+.claude/

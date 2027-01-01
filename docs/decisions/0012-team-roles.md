@@ -42,7 +42,7 @@ text, which it sometimes does after reasoning, the agent asks once more for the 
 ## Consequences
 - Checked on 2026 Qatar: as McLaren's strategist on lap 19 the chat said to stay out,
   knowing both cars had stopped on lap 12; asked about Ferrari's upgrades, it declined.
-- The switcher is free for any signed-in user. Locking a friend's account to one team
+- The switcher is free for any signed-in user. Locking a viewer's account to one team
   would take a Cognito group read by the page and the Lambda; not done yet.
 - Rival pace estimates in the Weekend tab stay visible: they come from public timing,
   as a real team's would.
