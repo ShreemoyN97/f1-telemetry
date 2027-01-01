@@ -149,3 +149,52 @@ def test_signed_in_site_holds_no_race_data(monkeypatch, tmp_path):
     assert not (site / "data").exists()
     assert '"data_api": "https://x.example/data"' in (site / "config.js").read_text()
     assert (app.build(tmp_path / "t") / "data").exists()
+
+
+def test_ask_page_says_which_team_and_role_is_asking(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(agent, "ask", lambda h: seen.setdefault("h", h) and {"answer": "ok"})
+    body = {"messages": [{"role": "user", "content": "q"}], "event": "2026-05", "lap": 12,
+            "team": "McLaren", "persona": "Driver", "driver": "NOR"}  # fmt: skip
+    agent.ask_page(body)
+    note = seen["h"][-1]["content"]
+    assert "lap 12" in note and "the Driver of McLaren, driving car NOR" in note
+
+
+def test_an_empty_answer_is_asked_for_again(monkeypatch):
+    class Quiet:
+        def __init__(self):
+            self.calls = []
+
+        def converse(self, **kw):
+            self.calls.append(kw)
+            usage = {"inputTokens": 1, "outputTokens": 1}
+            text = [{"reasoningContent": {}}] if len(self.calls) == 1 else [{"text": "Box now."}]
+            msg = {"content": text}
+            return {"output": {"message": msg}, "stopReason": "end_turn", "usage": usage}
+
+    fake = Quiet()
+    monkeypatch.setattr(agent, "_converse_client", lambda: fake)
+    reply = agent.ask([{"role": "user", "content": "Pit?"}], model="us.amazon.ergo-1.0")
+    assert reply["answer"] == "Box now." and len(fake.calls) == 2
+    # the list is shared and grows after the call: the nudge is the last user turn
+    assert agent.NUDGE in [m["content"][0].get("text") for m in fake.calls[1]["messages"]]
+
+
+def test_a_team_role_sees_only_its_own_upgrades(monkeypatch):
+    import pandas as pd
+
+    rows = pd.DataFrame(
+        {"event": ["2026-05"] * 2, "team": ["McLaren", "Ferrari"], "parts": [3, 2],
+         "areas": [["floor"], ["wing"]], "race_delta_change": [0.001, -0.002],
+         "quali_gap_change": [0.0, 0.0], "verdict": ["noise", "helped"],
+         "season": [2026, 2026], "round": [5, 5]}
+    )  # fmt: skip
+    monkeypatch.setattr(agent, "_parquet", lambda name: rows)
+    token = agent.OUR_TEAM.set("McLaren")
+    try:
+        assert "another team" in agent.upgrades(team="Ferrari")["note"]
+        assert {w["team"] for w in agent.upgrades()["weekends"]} == {"McLaren"}
+    finally:
+        agent.OUR_TEAM.reset(token)
+    assert {w["team"] for w in agent.upgrades()["weekends"]} == {"McLaren", "Ferrari"}

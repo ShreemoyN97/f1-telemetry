@@ -18,6 +18,13 @@
     </select>
   </label>
   <label class="grow">Jump to lap <input id="from" type="range" min="1" max="60" value="1"><span id="fromLabel">1</span></label>
+  <div class="who">
+    <select id="team" aria-label="Team"></select>
+    <div id="personas" class="personas" role="tablist" aria-label="Persona">
+      <button data-p="race">Race engineer</button><button data-p="strategy">Strategy</button><button data-p="performance">Performance</button><button data-p="principal">Team principal</button><button data-p="driver">Driver</button><button data-p="field">Whole field</button>
+    </div>
+    <select id="driver" class="hidden" aria-label="Driver"></select>
+  </div>
   <nav>
     <button id="signOut" class="hidden" type="button">Sign out</button>
     <button class="tab active" data-tab="live">Race replay</button>
@@ -32,15 +39,12 @@
     <div id="status" class="status">Green</div>
   </section>
   <section class="panel board">
-    <div class="panel-head"><h2>Running order</h2><span class="muted">lap model: predicted against actual</span></div>
-    <table id="order">
-      <thead><tr><th>P</th><th>Driver</th><th>Lap</th><th>Last lap</th><th>Predicted</th><th>Miss</th><th>Tyre</th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <div class="panel-head"><h2 id="sideTitle">Running order</h2><span id="sideNote" class="muted">lap model: predicted against actual</span></div>
+    <div id="side"></div>
   </section>
   <section class="panel chart">
-    <div class="panel-head"><h2>How far off is the lap model?</h2>
-      <span class="legend"><i class="sw model"></i>Lap model <i class="sw last"></i>Repeat last lap</span></div>
+    <div class="panel-head"><h2 id="chartTitle">How far off is the lap model?</h2>
+      <span id="chartLegend" class="legend"><i class="sw model"></i>Lap model <i class="sw last"></i>Repeat last lap</span></div>
     <canvas id="miss"></canvas>
     <div id="missNow" class="kpis"></div>
   </section>

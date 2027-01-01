@@ -196,9 +196,65 @@ def weekend(event: str) -> dict:
                 else float(r["front_one_stop_median"]),
                 "pit_loss_s": round(float(r["pit_loss_s"]), 1),
             }  # fmt: skip
+        if len(b):
+            out["strategy"] |= {
+                "window": None if pd.isna(r["window_lo"])
+                else [int(r["window_lo"]), int(r["window_hi"])],
+                "two_stop_gap_s": _num(r["two_stop_gap_s"], 1, 1),
+                "safety_car_rate": round(float(r["safety_car_rate"]), 2),
+                "front_first_stop": None if pd.isna(r["front_first_stop_median"])
+                else float(r["front_first_stop_median"]),
+                "stops_right": None if pd.isna(r["stops_right"]) else bool(r["stops_right"]),
+            }  # fmt: skip
+    out |= _team_outputs(event, season, rnd)
     if season == 2026:
         d = Path(f"output/feedback/2026-r{rnd:02d}/debrief.md")
         out["debrief"] = d.read_text() if d.exists() else None
+    return out
+
+
+def _num(x, scale: float = 1, nd: int = 3):
+    return None if x is None or pd.isna(x) else round(float(x) * scale, nd)
+
+
+def _team_outputs(event: str, season: int, rnd: int) -> dict:
+    """Per team, for the persona views: M4's pace after each session against the race's,
+    the season so far, M2's upgrade verdict, and M5's wear per compound."""
+    out: dict = {}
+    w = Path("output/weekend/predictions.parquet")
+    if w.exists():
+        p = pd.read_parquet(w)
+        this = p[p["event"] == event].sort_values("step")
+        out["pace"] = {
+            team: {"sessions": [[r.after, _num(r.predicted, 100)] for r in g.itertuples()],
+                   "actual": _num(g["team_delta"].iloc[0], 100)}
+            for team, g in this.groupby("team")
+        }  # fmt: skip
+        so_far = p[(p["season"] == season) & (p["round"] <= rnd)].drop_duplicates(["event", "team"])
+        out["season"] = {
+            team: [[int(r.round), _num(r.team_delta, 100)]
+                   for r in g.sort_values("round").itertuples() if not pd.isna(r.team_delta)]
+            for team, g in so_far.groupby("team")
+        }  # fmt: skip
+    u = Path("output/upgrades/weekends.parquet")
+    if u.exists():
+        g = pd.read_parquet(u)
+        g = g[g["event"] == event]
+        out["upgrades"] = {
+            r.team: {"parts": int(r.parts), "verdict": r.verdict,
+                     "areas": None if pd.isna(r.areas) else r.areas.replace("_", " ").split(","),
+                     "change_pct": _num(r.race_delta_change, 100)}
+            for r in g.itertuples()
+        }  # fmt: skip
+    t = Path("output/tyres/predictions.parquet")
+    if t.exists():
+        g = pd.read_parquet(t)
+        g = g[g["event"] == event]
+        out["tyres"] = [
+            {"tyre": r.tyre, "predicted": round(float(r.predicted), 4),
+             "usual": round(float(r.base_mean), 4), "measured": round(float(r.wear), 4)}
+            for r in g.itertuples()
+        ]  # fmt: skip
     return out
 
 

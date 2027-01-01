@@ -15,6 +15,7 @@ The dashboard's chat panel calls `ask()` through the local server (/api/chat).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 from functools import cache
@@ -125,7 +126,17 @@ SYSTEM = (
     "Events are named by season and round, like 2026-04. Call list_races first when the "
     "user names a race by place or name. When a question says which replay lap the user "
     "is watching, 'now' and 'so far' mean up to that lap: answer about that point of the "
-    "race, and do not give away what happens later unless they ask.\n\n"
+    "race, and do not give away what happens later unless they ask. When it says which "
+    "team and role the user has, speak for that team: 'we' and 'our cars' mean that team, "
+    "answer what that role decides (race engineer: the drivers' laps and gaps; strategy "
+    "engineer: stops and tyres; performance engineer: the car's pace and upgrades; team "
+    "principal: results and direction), and bring in rivals only to compare. For the "
+    "Driver role, talk to the driver as their race engineer would, briefly. 'Our cars now' "
+    "is the replay's live state: use it, for example a car that has already stopped. "
+    "With a team role, other teams are rivals: share only what anyone can see on track "
+    "or in public timing (positions, gaps, lap times, tyres, stops, results), never their "
+    "upgrades, parts or the models' per-lap targets for their cars; if asked, say that "
+    "is another team's information.\n\n"
     "Coverage: M4, M5, M6, M7 and the lap model (M8) have run on 2020 to 2026, M2 on "
     "2024 to 2026, M1 and M3 on 2025-24 and every 2026 round, the debrief (M9) on 2026 "
     "rounds 1-6. M7 plans dry races only.\n\n"
@@ -306,10 +317,18 @@ def strategy(event: str) -> dict:
     }
 
 
+# The team the asker works for, when the page sends one: rivals' upgrades stay theirs.
+OUR_TEAM: contextvars.ContextVar[str | None] = contextvars.ContextVar("our_team", default=None)
+
+
 def upgrades(team: str | None = None, season: int | None = None) -> dict:
     u = _parquet("upgrades/weekends.parquet")
     if u is None:
         return {"note": "M2 has not been run."}
+    ours = OUR_TEAM.get()
+    if ours and team and team.lower() not in ours.lower() and ours.lower() not in team.lower():
+        return {"note": f"That is another team's information; you work for {ours}."}
+    team = ours or team
     u = u[u["parts"] > 0]
     if team:
         u = u[u["team"].str.contains(team, case=False)]
@@ -587,8 +606,22 @@ def ask_page(body: dict) -> dict:
         lap = body.get("lap")
         if isinstance(lap, int) and 0 < lap < 100:
             note += f"; the user is watching its replay, now on lap {lap}"
+        who = {k: str(body[k])[:40] for k in ("team", "persona", "driver") if body.get(k)}
+        if who.get("team") and who.get("persona"):
+            note += f"; the user is the {who['persona']} of {who['team']}"
+            if who.get("driver"):
+                note += f", driving car {who['driver']}"
+        live = str(body.get("live") or "")[:600]
+        if live and who.get("team"):
+            note += f". Our cars now: {live}"
         history[-1] = {**history[-1], "content": history[-1]["content"] + note + ")"}
-    return ask(history)
+    token = OUR_TEAM.set(
+        str(body["team"])[:40] if body.get("team") and body.get("persona") else None
+    )
+    try:
+        return ask(history)
+    finally:
+        OUR_TEAM.reset(token)
 
 
 # What the hosted agent reads, copied into its image by bundle(): derived model outputs,
@@ -673,9 +706,14 @@ CONVERSE_TOOLS = {
 }  # fmt: skip
 
 
+NUDGE = "Please give your answer now, in a short paragraph, from what the tools returned."
+EMPTY = "I could not put an answer together just now; please ask again."
+
+
 def _ask_converse(history: list[dict], model: str) -> dict:
     messages = [{"role": m["role"], "content": [{"text": m["content"]}]} for m in history]
     used, tokens = [], {"input": 0, "output": 0, "cache_read": 0}
+    nudged = False
     for _ in range(MAX_ROUNDS):
         r = _converse_client().converse(
             modelId=model,
@@ -692,7 +730,14 @@ def _ask_converse(history: list[dict], model: str) -> dict:
         calls = [b["toolUse"] for b in content if "toolUse" in b]
         if r["stopReason"] != "tool_use" or not calls:
             text = "".join(b["text"] for b in content if "text" in b).strip()
-            return {"answer": text, "tools": used, "tokens": tokens, "model": model}
+            if text or nudged:
+                return {"answer": text or EMPTY, "tools": used, "tokens": tokens, "model": model}
+            # Ergo sometimes ends on its reasoning alone, or runs out of room while
+            # thinking: ask once more for the answer itself
+            print(f"empty answer ({r['stopReason']}): asking again")
+            nudged = True
+            messages.append({"role": "user", "content": [{"text": NUDGE}]})
+            continue
         results = []
         for c in calls:
             used.append({"tool": c["name"], "input": c["input"]})
