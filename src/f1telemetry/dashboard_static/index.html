@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F1 race dashboard (draft)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Race dashboard <span class="tag">draft</span></div>
+  <select id="race" aria-label="Race"></select>
+  <button id="play" class="primary">Play</button>
+  <label>Speed
+    <select id="speed" aria-label="Replay speed">
+      <option value="5">5×</option><option value="10">10×</option>
+      <option value="20" selected>20×</option><option value="40">40×</option><option value="80">80×</option>
+    </select>
+  </label>
+  <label class="grow">Jump to lap <input id="from" type="range" min="1" max="60" value="1"><span id="fromLabel">1</span></label>
+  <nav>
+    <button class="tab active" data-tab="live">Race replay</button>
+    <button class="tab" data-tab="weekend">Weekend models</button>
+  </nav>
+</header>
+
+<main id="live" class="view">
+  <section class="panel track">
+    <div class="panel-head"><h2 id="raceName">Pick a race</h2><span id="clock" class="muted"></span></div>
+    <canvas id="map"></canvas>
+    <div id="status" class="status">Green</div>
+  </section>
+  <section class="panel board">
+    <div class="panel-head"><h2>Running order</h2><span class="muted">lap model: predicted against actual</span></div>
+    <table id="order">
+      <thead><tr><th>P</th><th>Driver</th><th>Lap</th><th>Last lap</th><th>Predicted</th><th>Miss</th><th>Tyre</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+  <section class="panel chart">
+    <div class="panel-head"><h2>How far off is the lap model?</h2>
+      <span class="legend"><i class="sw model"></i>Lap model <i class="sw last"></i>Repeat last lap</span></div>
+    <canvas id="miss"></canvas>
+    <div id="missNow" class="kpis"></div>
+  </section>
+  <section class="panel feed">
+    <div class="panel-head"><h2>Race control</h2></div>
+    <ol id="flags"></ol>
+  </section>
+</main>
+
+<main id="weekend" class="view hidden">
+  <section class="panel"><div class="panel-head"><h2>Before any running (M1)</h2></div><div id="prior"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Practice plan (M3)</h2></div><div id="planner"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Qualifying (M6)</h2></div><div id="quali"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Strategy (M7)</h2></div><div id="strategy"></div></section>
+  <section class="panel wide"><div class="panel-head"><h2>Debrief (M9)</h2></div><div id="debrief"></div></section>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

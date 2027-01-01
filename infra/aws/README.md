@@ -10,8 +10,9 @@ Only the pieces that cost cents live in AWS. Expected cost: under $1 a month.
 | `budget.tf` | $5 monthly budget with email alerts |
 | `ml.tf` | Training bucket, training image repository, SageMaker training role, laptop policy |
 | `fargate.tf` | ECS cluster and roles to run the training image on Fargate (CPU), laptop policy |
+| `amplify.tf` | Amplify Hosting app for the race dashboard (static files, password set in the console) |
 
-Applied so far: `ml.tf` and `fargate.tf` only, from the laptop with `-target`, so the
+Applied so far: `ml.tf`, `fargate.tf` and `amplify.tf` only, from the laptop with `-target`, so the
 budget's email variable is never needed for them:
 
 ```bash
@@ -54,3 +55,17 @@ leaves its model and scores in `s3://f1-telemetry-ml-<account>/jobs/<name>/outpu
 The deploy role can change the bucket and the session table, but only read IAM and the
 budget. Changes to the role or the budget are applied by you from CloudShell, so the
 pipeline can never widen its own access.
+
+## The race dashboard
+
+`amplify.tf` creates the Amplify app with no Git connection. The owner turns on a password
+in Amplify's console (Hosting > Access control, branch `main`); Terraform ignores that
+setting, so no password is kept in the state. Then, from the repository root:
+
+```bash
+f1t-dashboard prepare 2025-24 2026-03                  # races to include
+f1t-dashboard deploy --app-id $(terraform -chdir=infra/aws output -raw dashboard_app_id)
+```
+
+`deploy` builds the static site and uploads it as a zip, and refuses while the branch has
+no password.

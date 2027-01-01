@@ -53,7 +53,7 @@ def card(
     here = past[past["layout_id"] == me["layout_id"]]["safety_car"]
     rate = float(here.mean()) if len(here) else float(past["safety_car"].mean())
     p = strategy.inputs(event, me["layout_id"], wear, history, rate)
-    plans = strategy.best_plans(laps, p).head(3)
+    plans = strategy.best_plans(laps, p).groupby("stops").head(1)  # best one- and two-stop
     return {
         "event": event,
         "layout": me["layout_id"],
