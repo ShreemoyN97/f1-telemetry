@@ -5,7 +5,7 @@ model outputs gathered in one place.
 drawn from a clean lap of the cars' own positions, every car's position twice a second
 from lights out to the flag, and every lap as it ends: time, position, tyre, the lap
 model's prediction and repeating the last lap, the lap's condition, and race control's
-flags. The dashboard server streams it as if live (apps/dashboard.py).
+flags. The dashboard server streams it as if live (cli/dashboard.py).
 
 `weekend(event)` gathers the track prior (M1), run plan (M3), qualifying (M6), strategy
 backtest (M7) and debrief (M9) for the event, where they exist.

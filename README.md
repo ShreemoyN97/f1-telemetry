@@ -36,6 +36,7 @@ The code is laid out by architecture layer, and the two ways to run it live apar
 | `scripts/` | `decision_ladder.py` scores each model change; `seed_check.py` and `experiments.py` measure noise and tune; all run in the cloud |
 | `.github/workflows/` | `ci` (lint, tests, scans), `release` (versioned image), `deploy` (Terraform via OIDC) |
 | `docs/decisions/` | Why each choice was made, with the public docs behind it |
+| `AGENTS.md` | How a coding agent, or a person, should work in this repo |
 
 ## Quick start
 

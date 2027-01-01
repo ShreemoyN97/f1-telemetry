@@ -580,7 +580,7 @@ class LastLapAnchored:
     """Wraps a model to learn each lap against the driver's last lap, dry or wet
     (last_any_ratio; else the field's recent pace; else ANCHOR_FALLBACK): in the wet,
     where pace runs far from any dry reference but changes slowly, what is left to learn
-    is the change from one lap to the next (apps/pace.py --target vs_last_lap)."""
+    is the change from one lap to the next (cli/pace.py --target vs_last_lap)."""
 
     def __init__(self, model: Any):
         self.model = model
