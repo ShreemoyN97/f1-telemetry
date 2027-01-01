@@ -35,6 +35,7 @@ today is `processing/tags.py` and `processing/cars.py` borrowing lap rules from
 | `deploy/local/` | App `Dockerfile`, Helm chart, kind config: the laptop stack |
 | `deploy/aws/` | `terraform/` and `docker/` (training, AutoML, synthetic, Lambda images) |
 | `scripts/` | Experiments and scoring runs; not part of the package |
+| `docs/` | Public docs: architecture, data, the models, the dashboard |
 | `local/` | Ignored: notes, plans and decision records that stay on this machine |
 
 A new command goes in `cli/` and in `[project.scripts]` in `pyproject.toml`. A moved or
@@ -53,7 +54,9 @@ ingestion ─► data/raw/ ─► processing (f1t-curate) ─► data/curated/<t
 
 Anything else that should stay on the developer's machine (notes, plans, decision
 records, scratch files) goes in `local/`, which is ignored as a whole. Put such files
-there rather than adding one-off entries to `.gitignore`.
+there rather than adding one-off entries to `.gitignore`. Docs meant for readers of the
+repo go in `docs/`; when a change alters what a page there says (a model's default, a
+score, the architecture), update the page in the same pull request.
 
 ## Rules
 

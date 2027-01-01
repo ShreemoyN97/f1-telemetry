@@ -35,6 +35,7 @@ The code is laid out by architecture layer, and the two ways to run it live apar
 | `deploy/aws/` | `terraform/` (S3, GitHub OIDC role, budget, Fargate training, the Amplify site, the dashboard's Lambda, API and Cognito sign-in) and `docker/` (the training, AutoML, synthetic-data and Lambda images) |
 | `scripts/` | `decision_ladder.py` scores each model change; `seed_check.py` and `experiments.py` measure noise and tune; all run in the cloud |
 | `.github/workflows/` | `ci` (lint, tests, scans), `release` (versioned image), `deploy` (Terraform via OIDC) |
+| `docs/` | Architecture, data, each model and the dashboard: start at [docs/README.md](docs/README.md) |
 | `AGENTS.md` | How a coding agent, or a person, should work in this repo |
 
 ## Quick start
