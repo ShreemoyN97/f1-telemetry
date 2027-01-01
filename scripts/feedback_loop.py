@@ -177,6 +177,8 @@ def _splits(d: pd.DataFrame) -> dict[str, pd.Series]:
 def _summary(p: pd.DataFrame) -> dict:
     err = (p["model_ms"] - p["lap_time_ms"]) / 1000
     last = (p["last_lap_ms"] - p["lap_time_ms"]).abs() / 1000
+    if not len(p):  # a run with no laps of this kind (a race with one wet lap)
+        return {"laps": 0, "mae_s": None, "bias_s": None, "last_lap_mae_s": None}
     return {
         "laps": int(len(p)),
         "mae_s": round(float(err.abs().mean()), 4),
