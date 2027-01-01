@@ -1,0 +1,23 @@
+# Training image for the race pace model, run the same way by Docker, SageMaker and ECS
+# Fargate (python -m f1telemetry.apps.fargate task: see that module).
+#
+# SageMaker starts a training container as `docker run <image> train`, with the data in
+# /opt/ml/input/data/train and settings in /opt/ml/input/config/hyperparameters.json, and
+# uploads whatever is left in /opt/ml/model when it ends. The `train` command below runs
+# f1t-pace train, whose defaults are those folders. See `make train-docker`.
+FROM python:3.13-slim AS build
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[model,aws]"
+
+FROM python:3.13-slim
+COPY --from=build /wheels /wheels
+RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels \
+    && printf '#!/bin/sh\nexec f1t-pace train "$@"\n' > /usr/local/bin/train \
+    && chmod +x /usr/local/bin/train
+# Runs as root, unlike the service image: SageMaker mounts /opt/ml owned by root.
+ENV PYTHONUNBUFFERED=1
+WORKDIR /opt/ml
+ENTRYPOINT []
+CMD ["train"]

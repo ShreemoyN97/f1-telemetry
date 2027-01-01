@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F1 race dashboard (draft)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Race dashboard <span class="tag">draft</span></div>
+  <select id="race" aria-label="Race"></select>
+  <button id="play" class="primary">Play</button>
+  <label>Speed
+    <select id="speed" aria-label="Replay speed">
+      <option value="5">5×</option><option value="10">10×</option>
+      <option value="20" selected>20×</option><option value="40">40×</option><option value="80">80×</option>
+    </select>
+  </label>
+  <label class="grow">Jump to lap <input id="from" type="range" min="1" max="60" value="1"><span id="fromLabel">1</span></label>
+  <div class="who">
+    <select id="team" aria-label="Team"></select>
+    <div id="personas" class="personas" role="tablist" aria-label="Persona">
+      <button data-p="race">Race engineer</button><button data-p="strategy">Strategy</button><button data-p="performance">Performance</button><button data-p="principal">Team principal</button><button data-p="driver">Driver</button><button data-p="field">Whole field</button>
+    </div>
+    <select id="driver" class="hidden" aria-label="Driver"></select>
+  </div>
+  <nav>
+    <button id="signOut" class="hidden" type="button">Sign out</button>
+    <button class="tab active" data-tab="live">Race replay</button>
+    <button class="tab" data-tab="weekend">Weekend models</button>
+  </nav>
+</header>
+
+<main id="live" class="view">
+  <section class="panel track">
+    <div class="panel-head"><h2 id="raceName">Pick a race</h2><span id="clock" class="muted"></span></div>
+    <canvas id="map"></canvas>
+    <div id="status" class="status">Green</div>
+  </section>
+  <section class="panel board">
+    <div class="panel-head"><h2 id="sideTitle">Running order</h2><span id="sideNote" class="muted">lap model: predicted against actual</span></div>
+    <div id="side"></div>
+  </section>
+  <section class="panel chart">
+    <div class="panel-head"><h2 id="chartTitle">How far off is the lap model?</h2>
+      <span id="chartLegend" class="legend"><i class="sw model"></i>Lap model <i class="sw last"></i>Repeat last lap</span></div>
+    <canvas id="miss"></canvas>
+    <div id="missNow" class="kpis"></div>
+  </section>
+  <section class="panel feed">
+    <div class="panel-head"><h2>Race control</h2></div>
+    <ol id="flags"></ol>
+  </section>
+</main>
+
+<main id="weekend" class="view hidden">
+  <section class="panel"><div class="panel-head"><h2>Before any running (M1)</h2></div><div id="prior"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Practice plan (M3)</h2></div><div id="planner"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Qualifying (M6)</h2></div><div id="quali"></div></section>
+  <section class="panel"><div class="panel-head"><h2>Strategy (M7)</h2></div><div id="strategy"></div></section>
+  <section class="panel wide"><div class="panel-head"><h2>Debrief (M9)</h2></div><div id="debrief"></div></section>
+</main>
+<div id="gate" class="gate hidden">
+  <div class="gate-card">
+    <div class="gate-mark"></div>
+    <h1>Race dashboard</h1>
+    <p>Past races replayed as if live, the weekend's model predictions, and a race engineer to ask about them.</p>
+    <button id="gateSignIn" class="primary" type="button">Sign in</button>
+    <p class="muted small">Accounts are by invitation only.</p>
+  </div>
+</div>
+<button id="chatOpen" class="chat-fab" aria-label="Ask the race engineer">Ask the race engineer</button>
+<aside id="chatBox" class="chat-pop hidden" aria-label="Ask the race engineer">
+  <div class="chat-head"><div><b>Race engineer</b><span class="muted">Amazon Ergo, answering from the project's models</span></div>
+    <button id="chatClose" type="button" aria-label="Close">×</button></div>
+  <div id="chatLog"><div class="empty">Ask about the race you're watching or any race from 2020 to 2026, for example: "Why is the lap model missing so much right now?" or "Was one stop right here?"</div></div>
+  <form id="chatForm"><input id="chatInput" autocomplete="off" placeholder="Ask about this race, a team or a model"><button class="primary" type="submit">Ask</button></form>
+</aside>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

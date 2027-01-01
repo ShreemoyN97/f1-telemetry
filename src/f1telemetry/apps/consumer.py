@@ -1,4 +1,4 @@
-"""Read car data from Kafka and write raw samples plus 10-second windows to TimescaleDB.
+"""Read car data from Kafka and write raw samples, 10-second windows and drivers to TimescaleDB.
 
 KAFKA_BOOTSTRAP  e.g. telemetry-kafka-bootstrap:9092
 DATABASE_URL     e.g. postgresql://telemetry:...@timescaledb:5432/telemetry
@@ -12,6 +12,7 @@ import os
 
 from f1telemetry.aggregate import WindowAggregator
 from f1telemetry.kafka_io import consume
+from f1telemetry.models import DriverInfo
 from f1telemetry.storage import TimescaleWriter
 
 log = logging.getLogger("f1t.consumer")
@@ -25,7 +26,11 @@ def main() -> None:
     agg = WindowAggregator(window_ms=int(os.environ.get("WINDOW_MS", "10000")))
     batch = []
     try:
-        for sample in consume(os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"), "f1t-consumer"):
+        for record in consume(os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"), "f1t-consumer"):
+            if isinstance(record, DriverInfo):
+                writer.write_drivers([record])
+                continue
+            sample = record
             batch.append(sample)
             writer.write_windows(agg.add(sample))
             if len(batch) >= BATCH:

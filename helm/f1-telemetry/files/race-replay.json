@@ -11,13 +11,58 @@
     "list": [
       {
         "name": "session",
+        "label": "Session",
         "type": "query",
         "datasource": {
           "type": "grafana-postgresql-datasource",
           "uid": "timescaledb"
         },
-        "query": "SELECT DISTINCT session_key FROM window_stats ORDER BY 1",
+        "query": "SELECT session_key FROM window_stats UNION SELECT session_key FROM drivers ORDER BY 1",
         "refresh": 2
+      },
+      {
+        "name": "team",
+        "label": "Team",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "timescaledb"
+        },
+        "query": "SELECT DISTINCT COALESCE(d.team, 'Unknown') FROM (SELECT driver FROM drivers WHERE session_key = '$session' UNION SELECT DISTINCT driver FROM window_stats WHERE session_key = '$session') n LEFT JOIN drivers d ON d.session_key = '$session' AND d.driver = n.driver ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "driver",
+        "label": "Driver",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "timescaledb"
+        },
+        "query": "SELECT COALESCE(d.acronym, n.driver) AS __text, n.driver AS __value FROM (SELECT driver FROM drivers WHERE session_key = '$session' UNION SELECT DISTINCT driver FROM window_stats WHERE session_key = '$session') n LEFT JOIN drivers d ON d.session_key = '$session' AND d.driver = n.driver WHERE COALESCE(d.team, 'Unknown') IN ($team) ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
       }
     ]
   },
@@ -42,7 +87,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT ingested_at AS time, driver AS metric, avg_speed_kph AS value\nFROM window_stats WHERE session_key = '$session' AND $__timeFilter(ingested_at) ORDER BY 1"
+          "rawSql": "SELECT w.ingested_at AS time, COALESCE(d.acronym, w.driver) AS metric, w.avg_speed_kph AS value\nFROM window_stats w LEFT JOIN drivers d ON d.session_key = w.session_key AND d.driver = w.driver\nWHERE w.session_key = '$session' AND w.driver IN ($driver) AND $__timeFilter(w.ingested_at) ORDER BY 1"
         }
       ]
     },
@@ -66,7 +111,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT driver, max(max_speed_kph) AS top_speed FROM window_stats\nWHERE session_key = '$session' GROUP BY driver ORDER BY top_speed DESC"
+          "rawSql": "SELECT COALESCE(d.acronym, w.driver) AS driver, d.team, max(w.max_speed_kph) AS top_speed\nFROM window_stats w LEFT JOIN drivers d ON d.session_key = w.session_key AND d.driver = w.driver\nWHERE w.session_key = '$session' AND w.driver IN ($driver)\nGROUP BY 1, 2 ORDER BY top_speed DESC"
         }
       ]
     },
@@ -90,7 +135,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT driver, round(avg(brake_pct)::numeric, 1) AS brake_pct FROM window_stats\nWHERE session_key = '$session' GROUP BY driver ORDER BY brake_pct DESC"
+          "rawSql": "SELECT COALESCE(d.acronym, w.driver) AS driver, d.team, round(avg(w.brake_pct)::numeric, 1) AS brake_pct\nFROM window_stats w LEFT JOIN drivers d ON d.session_key = w.session_key AND d.driver = w.driver\nWHERE w.session_key = '$session' AND w.driver IN ($driver)\nGROUP BY 1, 2 ORDER BY brake_pct DESC"
         }
       ]
     }

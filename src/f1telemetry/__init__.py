@@ -6,8 +6,8 @@ PostgreSQL support live behind optional extras.
 """
 
 from f1telemetry.aggregate import WindowAggregator, WindowStats
-from f1telemetry.models import CarSample, SessionRef
+from f1telemetry.models import CarSample, DriverInfo, SessionRef
 from f1telemetry.replay import replay
 
-__all__ = ["CarSample", "SessionRef", "WindowAggregator", "WindowStats", "replay"]
+__all__ = ["CarSample", "DriverInfo", "SessionRef", "WindowAggregator", "WindowStats", "replay"]
 __version__ = "0.1.0"

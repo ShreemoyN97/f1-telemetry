@@ -13,7 +13,7 @@ import os
 
 from f1telemetry.kafka_io import produce
 from f1telemetry.replay import replay
-from f1telemetry.source import read_parquet
+from f1telemetry.source import read_drivers, read_parquet
 
 log = logging.getLogger("f1t.replayer")
 
@@ -23,8 +23,11 @@ def main() -> None:
     path = os.environ["SESSION_FILE"]
     bootstrap = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092")
     speed = float(os.environ.get("REPLAY_SPEED", "1"))
-    log.info("replaying %s at %sx into %s", path, speed, bootstrap)
-    sent = produce(replay(read_parquet(path), speed=speed), bootstrap)
+    drivers = read_drivers(path)
+    if not drivers:
+        log.warning("%s has no driver list; run f1t-fetch --drivers-only to add one", path)
+    log.info("replaying %s (%d drivers) at %sx into %s", path, len(drivers), speed, bootstrap)
+    sent = produce(replay(read_parquet(path), speed=speed), bootstrap, drivers=drivers)
     log.info("done: %d samples sent", sent)
 
 

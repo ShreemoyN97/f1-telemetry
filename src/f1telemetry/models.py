@@ -49,3 +49,22 @@ class CarSample:
     @classmethod
     def from_json(cls, raw: bytes | str) -> CarSample:
         return cls(**json.loads(raw))
+
+
+@dataclass(frozen=True, slots=True)
+class DriverInfo:
+    """Who drove a car number in one session, and for which team."""
+
+    session_key: str
+    driver: str  # car number, as in CarSample.driver
+    acronym: str  # e.g. LEC
+    full_name: str
+    team: str
+    team_colour: str = ""  # hex such as #E8002D, or empty when unknown
+
+    def to_json(self) -> bytes:
+        return json.dumps(asdict(self), separators=(",", ":")).encode()
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> DriverInfo:
+        return cls(**json.loads(raw))
