@@ -21,6 +21,7 @@
   <nav>
     <button class="tab active" data-tab="live">Race replay</button>
     <button class="tab" data-tab="weekend">Weekend models</button>
+    <button class="tab" data-tab="ask">Ask</button>
   </nav>
 </header>
 
@@ -55,6 +56,13 @@
   <section class="panel"><div class="panel-head"><h2>Qualifying (M6)</h2></div><div id="quali"></div></section>
   <section class="panel"><div class="panel-head"><h2>Strategy (M7)</h2></div><div id="strategy"></div></section>
   <section class="panel wide"><div class="panel-head"><h2>Debrief (M9)</h2></div><div id="debrief"></div></section>
+</main>
+<main id="ask" class="view hidden">
+  <section class="panel chat">
+    <div class="panel-head"><h2>Ask the race engineer</h2><span class="muted">Amazon Ergo on Bedrock, answering from the project's models</span></div>
+    <div id="chatLog"><div class="empty">Ask about the race picked above or any race from 2020 to 2026, for example: "Where did the lap model miss most, and why?" or "Was one stop right here?"</div></div>
+    <form id="chatForm"><input id="chatInput" autocomplete="off" placeholder="Ask about a race, a team or a model"><button class="primary" type="submit">Ask</button></form>
+  </section>
 </main>
 <script src="config.js"></script>
 <script src="app.js"></script>

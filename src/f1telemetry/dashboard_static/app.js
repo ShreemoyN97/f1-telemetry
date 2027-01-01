@@ -264,7 +264,7 @@ function markdown(text) {
   for (const line of text.split("\n")) {
     if (line.startsWith("|")) {
       const cells = line.slice(1, -1).split("|").map((c) => c.trim());
-      if (cells.every((c) => /^-+$/.test(c))) continue;
+      if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
       (table ||= []).push(cells); continue;
     }
     if (table) { out.push(`<table>${table.map((r, i) => `<tr>${r.map((c) => i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join("")}</tr>`).join("")}</table>`); table = null; }
@@ -276,5 +276,32 @@ function markdown(text) {
   if (table) out.push(`<table>${table.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
   return out.join("");
 }
+
+// Ask: the chat agent through the local server (/api/chat). Not on the hosted site yet.
+const chat = [];
+$("#chatForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("#chatInput").value.trim();
+  if (!q) return;
+  $("#chatInput").value = "";
+  if (!chat.length) $("#chatLog").innerHTML = "";
+  const add = (cls, html) => { const d = document.createElement("div"); d.className = `msg ${cls}`; d.innerHTML = html; $("#chatLog").append(d); d.scrollIntoView({ block: "end" }); return d; };
+  add("user", esc(q));
+  if (MODE === "files") { add("bot", "Asking works on the laptop's server for now (f1t-dashboard serve); the hosted site will get it with sign-in."); return; }
+  chat.push({ role: "user", content: q });
+  const wait = add("bot", '<span class="muted">Thinking…</span>');
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: chat, event: $("#race").value }) });
+    const a = await r.json();
+    if (!r.ok) throw new Error(a.error || r.status);
+    chat.push({ role: "assistant", content: a.answer });
+    const tools = a.tools.map((t) => t.tool).join(", ");
+    wait.innerHTML = `<div class="md">${markdown(a.answer)}</div>` + (tools ? `<div class="tools">Models used: ${esc(tools)}</div>` : "");
+  } catch (err) {
+    chat.pop();
+    wait.innerHTML = `<span class="muted">Could not answer: ${esc(err.message)}</span>`;
+  }
+};
 
 init();

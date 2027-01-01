@@ -68,6 +68,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "not prepared"}, 404)
         return self._static(url.path)
 
+    def do_POST(self) -> None:  # noqa: N802
+        if urlparse(self.path).path != "/api/chat":
+            return self._json({"error": "not found"}, 404)
+        from f1telemetry import agent
+
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            history = [m for m in body["messages"] if m.get("role") in ("user", "assistant")]
+            if body.get("event") and history:
+                last = history[-1]
+                note = f"\n\n(Race picked in the dashboard: {body['event']})"
+                history[-1] = {**last, "content": last["content"] + note}
+            return self._json(agent.ask(history[-20:]))
+        except Exception as e:  # Bedrock refusals and bad requests go back to the page
+            return self._json({"error": f"{type(e).__name__}: {str(e)[:300]}"}, 502)
+
     def _static(self, path: str) -> None:
         f = (STATIC / (path.lstrip("/") or "index.html")).resolve()
         if STATIC not in f.parents or not f.is_file():
