@@ -3,7 +3,7 @@
 **Status:** accepted, December 2026
 
 ## Context
-The AWS account is personal, with no free-plan credits beyond a few earned activities.
+The project runs in a single AWS account on a small budget, with no credits to spend.
 Managed options are priced for teams: Amazon EKS charges $0.10 per cluster-hour for the
 control plane (about $73 a month before nodes), and MSK Serverless charges $0.75 per
 cluster-hour (about $550 a month).
