@@ -1,5 +1,8 @@
 # AWS infrastructure
 
+Step-by-step deployment is in [docs/deploy-aws.md](../../../docs/deploy-aws.md); this page
+lists what each file creates and the details behind it.
+
 Only the pieces that cost cents live in AWS. Expected cost: under $1 a month.
 
 | File | Creates |

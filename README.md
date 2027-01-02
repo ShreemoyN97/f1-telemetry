@@ -1,24 +1,57 @@
 # f1-telemetry
 
-Replays historical Formula 1 car telemetry as a live stream: a replayer pushes each
-driver's samples into Kafka at race speed, a consumer writes them to TimescaleDB, and
-Grafana shows the race as it happens. Everything runs on a local Kubernetes cluster
-(kind), so the platform costs nothing to run day to day.
+**Replay any Formula 1 race from 2020 to 2026 as if it were live, with lap-time and race
+weekend models predicting beside it, seen from one team's pit wall, and a chat agent that
+answers from the models.**
 
-On top sit lap-time and race weekend models and a race dashboard:
-it replays any race from 2020 to 2026 as if live, with each model's predictions beside
-it, and a chat agent on Amazon Ergo that answers from those models. It is hosted on
-Amplify behind a Cognito sign-in. Pick a team and a role (race engineer,
-driver, strategy, performance or team principal) and the page and the chat take that
-team's side: our cars in depth, rivals only as public timing shows them.
+![The race dashboard at the 2026 Qatar Grand Prix, as McLaren's race engineer: every car on the track map, both McLaren cars' gaps, tyres and laps against the lap model's targets, and the running order](docs/images/dashboard-race-engineer.jpg)
 
+## What it does
+
+- **A race dashboard** that replays a race twice a second: the track map, the running
+  order from public timing, tyres, stops and gaps.
+- **Nine models for a race weekend**, from what usually happens at a circuit before any
+  running, through practice, qualifying and strategy, to predicting every lap during the
+  race and a debrief after it. The in-race lap model misses by about 0.43 s a lap on
+  races it never saw, against 0.54 s for repeating the driver's last lap.
+- **One team's view.** Pick a team and a role (race engineer, driver, strategy,
+  performance or team principal): our cars in depth, rivals only as public timing shows
+  them.
+- **A chat agent** on Amazon Ergo (Bedrock) that speaks for the team, with each model as a
+  tool, and knows only the laps run so far.
+- **A streaming stack** that plays a race through Kafka into TimescaleDB and Grafana, on a
+  local Kubernetes cluster.
+- **Cloud training** on ECS Fargate spot, under a cent a run, and hosting on Amplify
+  behind a Cognito sign-in, for cents a month.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/dashboard-strategy.jpg" alt="The strategy engineer view: the strategy model's one-stop plan, the pit window counting down, an undercut warning, the latest stops and tyre wear"></td>
+    <td width="50%"><img src="docs/images/dashboard-weekend-models.jpg" alt="The weekend models view: team pace before any running, tyre wear and pit loss, the best plans, the practice plan, qualifying and strategy predictions"></td>
+  </tr>
+  <tr>
+    <td align="center">Strategy engineer: the plan, the pit window, undercut warnings</td>
+    <td align="center">Weekend models: what was predicted before the race</td>
+  </tr>
+</table>
+
+## Get started
+
+| | Guide |
+| --- | --- |
+| **Run it locally** with Docker and Kubernetes: the streaming stack, the dashboard and the chat, at no cost | [docs/deploy-local.md](docs/deploy-local.md) |
+| **Deploy on AWS**: training on Fargate, and the hosted dashboard with sign-in and the chat agent | [docs/deploy-aws.md](docs/deploy-aws.md) |
+
+The quickest look, once `make dev` has run and a race is prepared:
+
+```bash
+f1t-dashboard serve --port 8050    # http://localhost:8050
 ```
-OpenF1 / FastF1 ──► Parquet cache (local or private S3)
-                │
-            replayer ──► Kafka (Strimzi) ──► consumer ──► TimescaleDB ──► Grafana
-```
 
-The code is laid out by architecture layer, and the two ways to run it live apart:
+## How it is built
+
+The code is laid out by architecture layer ([architecture](docs/architecture.md)), and
+the two ways to run it live apart:
 `deploy/local/` (Docker images on a kind cluster, deployed by Helm) and `deploy/aws/`
 (Terraform and the AWS images). Both run the same `src/f1telemetry` package.
 
@@ -37,30 +70,6 @@ The code is laid out by architecture layer, and the two ways to run it live apar
 | `.github/workflows/` | `ci` (lint, tests, scans), `release` (versioned image), `deploy` (Terraform via OIDC) |
 | `docs/` | Architecture, data, each model and the dashboard: start at [docs/README.md](docs/README.md) |
 | `AGENTS.md` | How a coding agent, or a person, should work in this repo |
-
-## Quick start
-
-Needs Docker, kind, kubectl, Helm and Python 3.11+.
-
-```bash
-make dev                           # virtualenv with the library and dev tools
-make test                          # unit tests
-make fetch SESSION=2024:Monza:R    # pull one race from OpenF1 into data/
-make up                            # kind cluster + Strimzi + the Helm chart
-make replay                        # load the race into the cluster and start the replay
-make grafana                       # open Grafana on http://localhost:3000
-make down                          # delete the cluster
-```
-
-The dashboard, locally (the chat needs an AWS login with Bedrock access):
-
-```bash
-f1t-dashboard prepare 2025-24      # make a race ready to replay
-f1t-dashboard serve --port 8050    # http://localhost:8050
-f1t-chat "Was one stop right at the 2026 Qatar Grand Prix?"
-```
-
-Hosting it is in [deploy/aws/terraform/README.md](deploy/aws/terraform/README.md).
 
 ## Cost
 

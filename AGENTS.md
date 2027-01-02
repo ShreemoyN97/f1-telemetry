@@ -11,6 +11,10 @@ make test    # pytest; no network, no AWS, no data folder needed
 make lint    # ruff check, ruff format --check, helm lint
 ```
 
+Running the whole system is in two guides: [docs/deploy-local.md](docs/deploy-local.md)
+(Docker, kind and Helm) and [docs/deploy-aws.md](docs/deploy-aws.md) (Terraform, Fargate,
+the hosted dashboard). Read the one for the side you are changing.
+
 Run `make lint` and `make test` before every commit; CI runs the same checks, plus
 Terraform (`terraform fmt -check`, `validate`) and Trivy. Ruff uses a 100-character
 line and Python 3.11 syntax. Tests use small inline frames or fixtures: keep new tests
@@ -35,7 +39,7 @@ today is `processing/tags.py` and `processing/cars.py` borrowing lap rules from
 | `deploy/local/` | App `Dockerfile`, Helm chart, kind config: the laptop stack |
 | `deploy/aws/` | `terraform/` and `docker/` (training, AutoML, synthetic, Lambda images) |
 | `scripts/` | Experiments and scoring runs; not part of the package |
-| `docs/` | Public docs: architecture, data, the models, the dashboard |
+| `docs/` | Public docs: the two deploy guides, architecture, data, the models, the dashboard; screenshots in `docs/images/` |
 | `local/` | Ignored: notes, plans and decision records that stay on this machine |
 
 A new command goes in `cli/` and in `[project.scripts]` in `pyproject.toml`. A moved or
@@ -56,7 +60,9 @@ Anything else that should stay on the developer's machine (notes, plans, decisio
 records, scratch files) goes in `local/`, which is ignored as a whole. Put such files
 there rather than adding one-off entries to `.gitignore`. Docs meant for readers of the
 repo go in `docs/`; when a change alters what a page there says (a model's default, a
-score, the architecture), update the page in the same pull request.
+score, the architecture, a make target, a Terraform output or a deploy step), update the
+page in the same pull request. If the dashboard's look changes noticeably, retake the
+screenshots in `docs/images/` from `f1t-dashboard serve` at 1440x900.
 
 ## Rules
 
