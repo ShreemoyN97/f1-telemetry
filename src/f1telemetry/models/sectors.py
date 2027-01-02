@@ -18,7 +18,7 @@ started, within WINDOW_S:
     field_drift            the same for the whole lap
     field_recent_ratio     median lap ratio of those laps
 
-The sector model (target "sectors" in apps/pace.py) predicts each sector with the lap's
+The sector model (target "sectors" in cli/pace.py) predicts each sector with the lap's
 features plus that sector's own (SECTOR_FEATURES), and adds the three up to a lap time:
 long_table turns the lap table into one row per lap and sector, to_laps turns the
 predictions back.

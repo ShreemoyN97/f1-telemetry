@@ -235,7 +235,7 @@ STEPS = [
         "clean_racing",
     ),
 ]
-# Steps that predict each sector and add them up, not the lap (apps/pace.py --target).
+# Steps that predict each sector and add them up, not the lap (cli/pace.py --target).
 SECTOR_STEPS = {("in_race", 13)}
 
 

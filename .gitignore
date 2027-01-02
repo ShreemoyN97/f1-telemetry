@@ -20,3 +20,5 @@ output/
 .terraform.lock.hcl.bak
 # Local editor and assistant settings
 .claude/
+# Anything that stays on this machine: notes, plans, decision records
+/local/
